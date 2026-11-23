@@ -207,6 +207,11 @@ hr{border:0;border-top:1px solid var(--line);margin:0}
         <div class="banner" id="kmBanner"><b>Adelaide Metro km is built in</b>, taken from the km marks on signals, points and location cases in the AMPRN asset map. Tap any metro track to get its km. For other lines, add <b>reference points</b>: a km board you can see, or a chainage off the design drawings. Two on the same line are enough. Corridor measures along the real track between them.</div>
         <p class="note" id="metroNote"></p>
         <p class="note" id="dataNote">Loading SA rail data…</p>
+        <details id="unlockBox" hidden>
+          <summary>Have an unlock code?</summary>
+          <p class="note" id="unlockMsg">Paste the unlock code from your private phone view to load the full asset register on this device.</p>
+          <div class="row" style="align-items:flex-end"><label class="f grow">Unlock code<input type="text" id="unlockIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste code"></label><button class="btn primary" id="unlockBtn">Unlock</button></div>
+        </details>
         <h2>Find a km on the track</h2>
         <div class="grid2">
           <label class="f">Line<select id="findLine"></select></label>
@@ -368,7 +373,11 @@ if(!PHONE){street.addTo(map);railTiles.addTo(map);map.attributionControl.addAttr
 else{map.attributionControl.addAttribution('Track © OpenStreetMap contributors');['#layerBtn','#railBtn','#locBtn','#myLoc','#csvDown'].forEach(s=>{const e=$(s);if(e)e.hidden=true});
   $('#phoneNote').hidden=false;document.documentElement.classList.add('phone');
   // the private phone view carries the link that unlocks the full app (routing, street map, GPS) with the private data
-  if(window.CORRIDOR_FULL_APP)$('#phoneNote').insertAdjacentHTML('beforeend',`<div class="btns" style="margin-top:8px"><a class="btn primary" href="${esc(window.CORRIDOR_FULL_APP)}" target="_blank" rel="noopener">Open the full app</a></div><div class="note" style="margin-top:6px">Opens Corridor with truck routing, street map and GPS, plus all of this data, and remembers it on your phone. Then add it to your home screen: it gets the dark padlock icon. Keep the link to yourself.</div>`)}
+  if(window.CORRIDOR_FULL_APP){const code=(window.CORRIDOR_FULL_APP.match(/k=([A-Za-z0-9_-]{43})/)||[])[1]||'';
+    $('#phoneNote').insertAdjacentHTML('beforeend',`<div class="btns" style="margin-top:8px"><a class="btn primary" href="${esc(window.CORRIDOR_FULL_APP)}" target="_blank" rel="noopener">Open the full app</a><button class="btn" id="copyCode">Copy unlock code</button></div>
+      <div class="note" style="margin-top:6px">Opens Corridor with truck routing, street map and GPS, plus all of this data, and remembers it on your phone. If it opens without the signals and loc boxes, tap <b>Copy unlock code</b>, then in the full app go to <b>Rail km</b> → <b>Have an unlock code?</b> and paste it. Then add it to your home screen: it gets the dark padlock icon. Keep the link and code to yourself.</div>
+      <input type="text" id="codeOut" readonly value="${esc(code)}" aria-label="Unlock code" style="margin-top:6px;font-family:var(--f-data);font-size:12px" hidden>`);
+    $('#copyCode').onclick=async()=>{try{await navigator.clipboard.writeText(code);toast('Unlock code copied')}catch{const o=$('#codeOut');o.hidden=false;o.focus();o.select();toast('Select the code below and copy it')}}}}
 // rail network drawn as lines (phone viewer): metro broad gauge, ARTC/standard gauge, sidings fainter
 const railVec=L.layerGroup().addTo(map),railCanvas=L.canvas({padding:.4});
 function drawRailVector(rail){railVec.clearLayers();
@@ -481,19 +490,30 @@ const assetLayer=L.layerGroup(),loopLayer=L.layerGroup(),assetLabels=L.layerGrou
 /* Private data on the public site: it is there only as data/private.bin, encrypted with AES-256-GCM. The key arrives in the
    private link (#k=…) and is also kept on this device. The part after # never goes to the web server.
    Without the key the site runs on OpenStreetMap data alone. The laptop copy reads the plain files instead. */
-let PRIVATE=null;
-const unlockP=(async()=>{try{
-  let k=(location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/)||[])[1];
-  // the key stays in the address: an iPhone home-screen icon saves the address it was added from and has its own storage
-  if(k){try{localStorage.setItem('corridor.key',k)}catch{}}
-  else{try{k=localStorage.getItem('corridor.key')}catch{}}
-  if(!k||!crypto.subtle)return;
-  const r=await fetch('data/private.bin').catch(()=>null);if(!r||!r.ok)return;
+let PRIVATE=null,unlockState='none'; // none | ok | failed
+const KEY_RE=/^[A-Za-z0-9_-]{43}$/;
+async function decryptPrivate(k){
+  const r=await fetch('data/private.bin',{cache:'no-store'});if(!r.ok)throw new Error('locked data file not found');
   const buf=new Uint8Array(await r.arrayBuffer());
   const raw=Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
   const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
-  PRIVATE=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.slice(0,12)},key,buf.slice(12))));
-}catch(e){console.warn('Private data stays locked:',e.message)}})();
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.slice(0,12)},key,buf.slice(12))))}
+const unlockP=(async()=>{
+  // the key can come as ?k=… (survives in-app link handlers that drop #…) or #k=…, or from this device's storage
+  const q=(location.search.match(/[?&]k=([A-Za-z0-9_-]{43})/)||[])[1],h=(location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/)||[])[1];
+  let k=q||h;
+  // keep it in the address as #k=… (an iPhone home-screen icon saves the address it was added from, and has its own storage),
+  // but take it out of ?k=… so it isn't sent to the web server again
+  if(q)history.replaceState(null,'',location.pathname+'#k='+q);
+  if(k){try{localStorage.setItem('corridor.key',k)}catch{}}else{try{k=localStorage.getItem('corridor.key')}catch{}}
+  if(!k||PHONE)return;
+  if(!crypto.subtle){unlockState='failed';return}
+  try{PRIVATE=await decryptPrivate(k);unlockState='ok'}catch(e){unlockState='failed';console.warn('Private data stays locked:',e.message)}})();
+// paste box in the Rail km tab: checks the code, keeps it, reloads unlocked
+async function unlockWithCode(code){code=String(code||'').trim().replace(/^.*[?#&]k=/,'').slice(0,43);
+  if(!KEY_RE.test(code))return toast('That isn\'t an unlock code. Copy it again from your private phone view.',4000);
+  try{await decryptPrivate(code)}catch{return toast('That code doesn\'t unlock this version. Copy it again from your private phone view.',4500)}
+  try{localStorage.setItem('corridor.key',code)}catch{}location.replace(location.pathname+'#k='+code);location.reload()}
 async function dataFile(name){await unlockP;if(PRIVATE&&PRIVATE[name])return PRIVATE[name];const r=await fetch('data/'+name).catch(()=>null);return r&&r.ok?await r.json().catch(()=>null):null}
 // the private version wears the dark padlock icon, so it can't be mixed up with the public one on a home screen
 function usePrivateIcon(){if(PHONE)return;const set=(sel,attr,v)=>{const e=document.querySelector(sel);if(e)e.setAttribute(attr,v)};
@@ -749,7 +769,7 @@ async function placeByKm(){if(!Metro.ok)return;let n=0,miss=[],nOff=0;
       if(f.error){miss.push(`${ATYPE[a.t].n} ${a.name}`);continue}
       a.lat=f.pt.lat;a.lon=f.pt.lon;a.placed=`No GPS in the source, so this is placed by its km (${fmtKm(km)}) between ${f.A.label||'km '+fmtKm(f.A.km)} and ${f.B.label||'km '+fmtKm(f.B.km)}. Position is approximate.`;n++}catch{miss.push(`${ATYPE[a.t].n} ${a.name}`)}}
   Metro.placed={n,miss,nOff};if(n)drawAssets();
-  const unplaced=Metro.assets.filter(a=>a.lat==null);
+  const unplaced=Metro.assets.filter(a=>a.lat==null);if(!n&&!nOff&&!unplaced.length)return;
   $('#metroNote').insertAdjacentHTML('beforeend',`<br><br>Placed by km: ${n} with no GPS in the source, ${nOff} whose GPS was off the track.${unplaced.length?` Not on the map because there is no position, or no line to place them on: ${unplaced.map(a=>esc(`${ATYPE[a.t].n} ${a.name}`)).join(', ')}.`:''}`)}
 // the asset map's track section under a tapped point (line name, gauge, train control area, limits)
 function sectionAt(p){let best=null;for(const s of Metro.sections||[]){if(s.kind!=='line')continue;for(let i=1;i<s.g.length;i++){const d=projSeg(p,s.g[i-1],s.g[i]).dist;if(d<40&&(!best||d<best.d))best={s,d}}}return best?.s||null}
@@ -976,6 +996,12 @@ async function onFix(p){const st=navState;if(!st||!route)return;
 
 /* ================= boot ================= */
 bundleP=Promise.all([loadBundle(),loadMetro()]);bundleP.then(()=>placeByKm());
+// unlock box: shown on the online version when the private data isn't loaded; opened with a message if a code failed
+$('#unlockBtn').onclick=()=>unlockWithCode($('#unlockIn').value);
+$('#unlockIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();unlockWithCode(e.target.value)}});
+bundleP.then(()=>{const hasPrivate=Metro.assets.some(a=>a.src==='metro'||a.src==='sats');if(PHONE||hasPrivate)return;
+  const box=$('#unlockBox');box.hidden=false;
+  if(unlockState==='failed'){box.open=true;$('#unlockMsg').textContent='The unlock code on this device didn\'t work. Copy the code again from your private phone view and paste it here.';showTab('rail')}});
 renderVehicles();renderRefs();renderPlaces();
 try{const t=localStorage.getItem('corridor.tab');if(t)showTab(t)}catch{}
 if('speechSynthesis' in window)speechSynthesis.getVoices();
