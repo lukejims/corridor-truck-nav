@@ -2,7 +2,6 @@
   "name": "Corridor (private)",
   "short_name": "Corridor Pvt",
   "description": "Corridor with the private asset register: signals, loc cases, points and rail km for SA.",
-  "start_url": "./",
   "display": "standalone",
   "background_color": "#11161a",
   "theme_color": "#1c2226",

@@ -502,18 +502,20 @@ const unlockP=(async()=>{
   // the key can come as ?k=… (survives in-app link handlers that drop #…) or #k=…, or from this device's storage
   const q=(location.search.match(/[?&]k=([A-Za-z0-9_-]{43})/)||[])[1],h=(location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/)||[])[1];
   let k=q||h;
-  // keep it in the address as #k=… (an iPhone home-screen icon saves the address it was added from, and has its own storage),
-  // but take it out of ?k=… so it isn't sent to the web server again
-  if(q)history.replaceState(null,'',location.pathname+'#k='+q);
   if(k){try{localStorage.setItem('corridor.key',k)}catch{}}else{try{k=localStorage.getItem('corridor.key')}catch{}}
   if(!k||PHONE)return;
   if(!crypto.subtle){unlockState='failed';return}
-  try{PRIVATE=await decryptPrivate(k);unlockState='ok'}catch(e){unlockState='failed';console.warn('Private data stays locked:',e.message)}})();
+  try{PRIVATE=await decryptPrivate(k);unlockState='ok';
+    // Once unlocked, the address always reads …/?k=<key>. A home-screen icon is saved from this address (the private
+    // manifest has no start address of its own, so phones use the page's), and a home-screen app has its own storage,
+    // so the key must travel in the address it opens with.
+    if(location.search!=='?k='+k||location.hash)history.replaceState(null,'',location.pathname+'?k='+k);
+  }catch(e){unlockState='failed';console.warn('Private data stays locked:',e.message)}})();
 // paste box in the Rail km tab: checks the code, keeps it, reloads unlocked
 async function unlockWithCode(code){code=String(code||'').trim().replace(/^.*[?#&]k=/,'').slice(0,43);
   if(!KEY_RE.test(code))return toast('That isn\'t an unlock code. Copy it again from your private phone view.',4000);
   try{await decryptPrivate(code)}catch{return toast('That code doesn\'t unlock this version. Copy it again from your private phone view.',4500)}
-  try{localStorage.setItem('corridor.key',code)}catch{}location.replace(location.pathname+'#k='+code);location.reload()}
+  try{localStorage.setItem('corridor.key',code)}catch{}location.replace(location.pathname+'?k='+code)}
 async function dataFile(name){await unlockP;if(PRIVATE&&PRIVATE[name])return PRIVATE[name];const r=await fetch('data/'+name).catch(()=>null);return r&&r.ok?await r.json().catch(()=>null):null}
 // the private version wears the dark padlock icon, so it can't be mixed up with the public one on a home screen
 function usePrivateIcon(){if(PHONE)return;const set=(sel,attr,v)=>{const e=document.querySelector(sel);if(e)e.setAttribute(attr,v)};
