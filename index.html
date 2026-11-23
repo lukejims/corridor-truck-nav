@@ -479,12 +479,13 @@ const canonLine=s=>/^gawler central$/i.test(String(s).trim())?'Gawler':String(s|
 const assetRenderer=L.canvas({padding:.3});
 const assetLayer=L.layerGroup(),loopLayer=L.layerGroup(),assetLabels=L.layerGroup();let assetsOn=store.get('assets',true); // loops show from far out, everything else close in
 /* Private data on the public site: it is there only as data/private.bin, encrypted with AES-256-GCM. The key arrives in the
-   private link (#k=…), is kept on this device, and is taken off the address bar so it isn't copied on by accident.
+   private link (#k=…) and is also kept on this device. The part after # never goes to the web server.
    Without the key the site runs on OpenStreetMap data alone. The laptop copy reads the plain files instead. */
 let PRIVATE=null;
 const unlockP=(async()=>{try{
   let k=(location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/)||[])[1];
-  if(k){try{localStorage.setItem('corridor.key',k)}catch{}history.replaceState(null,'',location.pathname+location.search)}
+  // the key stays in the address: an iPhone home-screen icon saves the address it was added from and has its own storage
+  if(k){try{localStorage.setItem('corridor.key',k)}catch{}}
   else{try{k=localStorage.getItem('corridor.key')}catch{}}
   if(!k||!crypto.subtle)return;
   const r=await fetch('data/private.bin').catch(()=>null);if(!r||!r.ok)return;
