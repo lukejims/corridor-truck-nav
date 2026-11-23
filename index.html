@@ -1,0 +1,958 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Corridor Truck Nav</title>
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#d9530f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Corridor">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: full-bleed map; control panel docked left on desktop, bottom sheet on phones; nav mode hides the panel. */
+:root{
+  --bg:#f3f4f2; --surface:#ffffff; --fg:#1c2226; --muted:#5d686f; --line:#d6dad8;
+  --accent:#d9530f; --accent-ink:#ffffff; --accent-soft:#fbe6da;
+  --ok:#2f7d4f; --warn:#b97a00; --bad:#c22a2a; --info:#2c6aa0;
+  --rail:#3b3f44;
+  --f-display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --f-body:Barlow,"Segoe UI",Roboto,Arial,sans-serif;
+  --f-data:"IBM Plex Mono",Consolas,"Courier New",monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#15191c; --surface:#1d2327; --fg:#e8ecec; --muted:#9aa5ab; --line:#323a3f;
+  --accent:#f26b22; --accent-ink:#1a0d05; --accent-soft:#3a2214;
+  --ok:#5cc184; --warn:#e3b341; --bad:#f06b6b; --info:#6aaee6; --rail:#c7ccd0; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#15191c; --surface:#1d2327; --fg:#e8ecec; --muted:#9aa5ab; --line:#323a3f;
+  --accent:#f26b22; --accent-ink:#1a0d05; --accent-soft:#3a2214;
+  --ok:#5cc184; --warn:#e3b341; --bad:#f06b6b; --info:#6aaee6; --rail:#c7ccd0; color-scheme:dark}
+
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.45 var(--f-body)}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+#app{position:fixed;inset:0;display:flex}
+#map{flex:1;min-width:0;background:#cfd6d3}
+.phone #map{background:var(--bg)}
+.placelab{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:700 12px/1 var(--f-display);letter-spacing:.06em;text-transform:uppercase;color:var(--fg);text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 6px var(--bg);pointer-events:none}
+.placelab.big{font-size:14px}
+#panel{width:400px;max-width:100%;display:flex;flex-direction:column;background:var(--surface);border-right:1px solid var(--line);z-index:500;
+  padding-top:env(safe-area-inset-top,0px);padding-left:env(safe-area-inset-left,0px)}
+.brand{display:flex;align-items:center;gap:10px;padding:12px 16px 8px}
+.brand h1{font:700 22px/1 var(--f-display);letter-spacing:.04em;text-transform:uppercase;margin:0}
+.brand .tag{font:500 11px/1 var(--f-body);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-left:auto}
+.mark{width:26px;height:26px;flex:none}
+.tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;padding:9px 4px 7px;font:600 15px/1 var(--f-display);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);cursor:pointer}
+.tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+.scroll{flex:1;overflow-y:auto;padding:14px 16px 24px;padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+section.tab{display:flex;flex-direction:column;gap:14px}
+h2{font:700 16px/1.1 var(--f-display);letter-spacing:.06em;text-transform:uppercase;margin:0;color:var(--muted)}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{min-width:0}
+.grow{flex:1}
+input[type=text],input[type=number],select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 10px;color:var(--fg)}
+textarea{min-height:90px;font:13px/1.4 var(--f-data)}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:9px 12px;cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.small{padding:5px 9px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:default}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.note{font-size:13px;color:var(--muted);margin:0}
+.results{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.results button{text-align:left;background:var(--surface);border:0;border-bottom:1px solid var(--line);padding:8px 10px;cursor:pointer;font-size:14px}
+.results button:last-child{border-bottom:0}
+.results button:hover{background:var(--accent-soft)}
+.results small{display:block;color:var(--muted);font-size:12px}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--bg);border-radius:6px;padding:8px 10px}
+.stat b{display:block;font:700 22px/1.1 var(--f-display)}
+.stat span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.km{font-family:var(--f-data);font-variant-numeric:tabular-nums}
+.chip{display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 8px;font-size:12px;font-weight:600;background:var(--bg);border:1px solid var(--line)}
+.chip.bad{color:var(--bad);border-color:var(--bad)}
+.chip.warn{color:var(--warn);border-color:var(--warn)}
+.chip.ok{color:var(--ok);border-color:var(--ok)}
+.list{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.item{display:grid;grid-template-columns:8px 1fr auto;gap:10px;align-items:start;padding:9px 0;border-bottom:1px solid var(--line)}
+.item .sev{width:8px;height:100%;min-height:34px;border-radius:2px;background:var(--info)}
+.item .sev.bad{background:var(--bad)} .item .sev.warn{background:var(--warn)} .item .sev.ok{background:var(--ok)} .item .sev.rail{background:var(--accent)}
+.item .t{font-weight:600}
+.item .d{font-size:13px;color:var(--muted)}
+.item .r{text-align:right;font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.banner{border-radius:6px;padding:10px 12px;font-size:14px;background:var(--accent-soft)}
+.banner.bad{background:color-mix(in srgb,var(--bad) 14%,var(--surface));}
+.kmread{font:500 26px/1.1 var(--f-data)}
+.vcard{border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.vcard.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+details summary{cursor:pointer;font-weight:600}
+hr{border:0;border-top:1px solid var(--line);margin:0}
+
+/* map bits */
+.pin{width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.pin.a{background:#1f7a46}.pin.b{background:#d9530f}
+.refmark{font:600 11px/1 var(--f-data);background:#1c2226;color:#ffd7bf;border:1.5px solid #d9530f;border-radius:3px;padding:2px 4px;white-space:nowrap;transform:translate(-50%,-130%);position:absolute}
+.refmark::after{content:"";position:absolute;left:50%;bottom:-6px;width:2px;height:5px;background:#d9530f}
+.truck{width:34px;height:34px}
+.leaflet-popup-content{margin:12px 14px;font:14px/1.4 var(--f-body)}
+.pp{display:flex;flex-direction:column;gap:8px;min-width:210px}
+.pp .coord{font:12px var(--f-data);color:#5d686f}
+.pp .kmline{font-size:13px}
+.pp .btns .btn{background:#fff;color:#1c2226}
+.mapbtns{position:absolute;right:calc(10px + env(safe-area-inset-right,0px));top:calc(10px + env(safe-area-inset-top,0px));z-index:600;display:flex;flex-direction:column;gap:6px}
+.mapbtns .btn{background:var(--surface);box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.assetlab{position:absolute;left:7px;top:-8px;white-space:nowrap;font:600 11px/1 'IBM Plex Mono',monospace;color:#1d1d1b;background:rgba(255,255,255,.85);padding:2px 4px;border-radius:3px;pointer-events:none}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:6px;z-index:2000;font-weight:600;max-width:calc(100% - 32px)}
+
+/* navigation */
+#nav{position:fixed;inset:0;pointer-events:none;z-index:1000;display:flex;flex-direction:column;justify-content:space-between}
+#nav>*{pointer-events:auto}
+.nav-top{margin:calc(10px + env(safe-area-inset-top,0px)) max(10px,env(safe-area-inset-right,0px)) 0 max(10px,env(safe-area-inset-left,0px));background:#1c2226;color:#fff;border-radius:10px;padding:12px 14px;display:flex;gap:14px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.nav-arrow{width:60px;height:60px;flex:none}
+.nav-dist{font:700 34px/1 var(--f-display)}
+.nav-instr{font:600 19px/1.2 var(--f-body);overflow-wrap:anywhere}
+.nav-then{overflow-wrap:anywhere}
+.nav-then{font-size:13px;color:#b8c1c6;margin-top:3px}
+.nav-alert{margin:8px max(10px,env(safe-area-inset-right,0px)) 0 max(10px,env(safe-area-inset-left,0px));border-radius:8px;padding:10px 14px;font:600 17px/1.2 var(--f-body);background:#ffcc00;color:#1c1c1c;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.nav-alert.bad{background:#c22a2a;color:#fff}
+.nav-bottom{margin:0 max(10px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));background:var(--surface);border-radius:10px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+.nav-bottom .rem{font:700 20px/1 var(--f-display)}
+.nav-bottom .eta{color:var(--muted);font-size:14px}
+.nav-km{font:500 15px var(--f-data);background:var(--accent-soft);border-radius:5px;padding:4px 8px}
+.nav-bottom .sp{flex:1}
+
+@media (max-width:760px){
+  #app{flex-direction:column-reverse}
+  #panel{width:100%;max-height:56%;border-right:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;padding-top:0;padding-left:0;box-shadow:0 -2px 12px rgba(0,0,0,.18)}
+  #panel.collapsed{max-height:none}
+  #panel.collapsed .scroll{display:none}
+  .grab{display:block!important}
+  .scroll{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+}
+.grab{display:none;width:100%;border:0;background:none;padding:7px 0 0;cursor:pointer}
+.grab span{display:block;margin:0 auto;width:42px;height:5px;border-radius:3px;background:var(--line)}
+@media (prefers-reduced-motion:no-preference){.btn,.tabs button{transition:border-color .15s,background .15s}}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <button class="grab" id="grab" aria-label="Show or hide panel"><span></span></button>
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 26 26" aria-hidden="true"><rect x="2" y="2" width="22" height="22" rx="4" fill="var(--accent)"/><path d="M8 21 L11 5 M18 21 L15 5" stroke="var(--accent-ink)" stroke-width="2"/><path d="M8.6 17h8.8M9.4 13h7.2M10.2 9h5.6" stroke="var(--accent-ink)" stroke-width="1.6"/></svg>
+      <h1>Corridor</h1>
+      <span class="tag">Truck nav · rail km · SA</span>
+    </div>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="route" aria-selected="true">Route</button>
+      <button role="tab" data-tab="rail" aria-selected="false">Rail km</button>
+      <button role="tab" data-tab="places" aria-selected="false">Places</button>
+      <button role="tab" data-tab="vehicles" aria-selected="false">Vehicles</button>
+    </div>
+    <div class="scroll">
+      <!-- ROUTE -->
+      <section class="tab" id="tab-route">
+        <div class="banner" id="phoneNote" hidden><b>Phone view.</b> Rail km, signals, loc boxes, points and ARTC loops all work here: tap any track for its km, or search an asset by name (try <span class="km">WV5</span> or <span class="km">753</span>). Truck routing, street maps and GPS need the full Corridor app.</div>
+        <div class="row" style="align-items:flex-end">
+          <label class="f grow">From<input type="text" id="fromIn" placeholder="Address, place, or -34.92, 138.60" autocomplete="off"></label>
+          <button class="btn" id="myLoc" title="Use my location">My location</button>
+        </div>
+        <div class="results" id="fromRes" hidden></div>
+        <label class="f">To<input type="text" id="toIn" placeholder="Job site, access gate, or tap the map" autocomplete="off"></label>
+        <div class="results" id="toRes" hidden></div>
+        <div class="row" style="align-items:flex-end">
+          <label class="f grow">Vehicle<select id="vehSel"></select></label>
+          <button class="btn primary" id="goBtn">Plan truck route</button>
+        </div>
+        <div id="vehWarn"></div>
+        <p class="note" id="routeHint">Search an address, or tap the map and choose <b>Start here</b> / <b>Go here</b>. Routes avoid roads too low, narrow or weak for the selected vehicle where those limits are mapped.</p>
+        <div id="routeOut" hidden>
+          <div class="summary">
+            <div class="stat"><b id="sDist">–</b><span>Distance</span></div>
+            <div class="stat"><b id="sTime">–</b><span>Drive time</span></div>
+            <div class="stat"><b id="sHaz">–</b><span>Flags</span></div>
+          </div>
+          <div id="destKm" class="banner" style="margin-top:12px">Destination rail km: working it out…</div>
+          <div class="btns" style="margin-top:12px">
+            <button class="btn primary" id="navBtn">Start navigation</button>
+            <button class="btn" id="simBtn">Preview drive</button>
+          </div>
+          <div class="btns" style="margin-top:8px">
+            <button class="btn small" id="gmapsBtn">Copy Google Maps link</button>
+            <a class="btn small" id="waBtn" target="_blank" rel="noopener">Send by WhatsApp</a>
+            <a class="btn small" href="https://www.nhvr.gov.au/road-access/route-planner" target="_blank" rel="noopener">Check on NHVR planner</a>
+          </div>
+          <h2 style="margin-top:16px">Along this route</h2>
+          <div class="list" id="hazList"></div>
+          <p class="note" style="margin-top:8px">Flags come from OpenStreetMap and can be incomplete. For oversize or restricted-access vehicles, confirm the route on the NHVR planner and SA's RAVnet before you go.</p>
+        </div>
+      </section>
+
+      <!-- RAIL KM -->
+      <section class="tab" id="tab-rail" hidden>
+        <div class="banner" id="kmBanner"><b>Adelaide Metro km is built in</b>, taken from the km marks on signals, points and location cases in the AMPRN asset map. Tap any metro track to get its km. For other lines, add <b>reference points</b>: a km board you can see, or a chainage off the design drawings. Two on the same line are enough. Corridor measures along the real track between them.</div>
+        <p class="note" id="metroNote"></p>
+        <p class="note" id="dataNote">Loading SA rail data…</p>
+        <h2>Find a km on the track</h2>
+        <div class="grid2">
+          <label class="f">Line<select id="findLine"></select></label>
+          <label class="f">Km<input type="number" id="findKm" step="0.001" placeholder="e.g. 12.450"></label>
+        </div>
+        <div class="btns"><button class="btn primary" id="findBtn">Find on track</button></div>
+        <div id="findOut"></div>
+        <hr>
+        <h2>Add a reference point</h2>
+        <div class="grid2">
+          <label class="f">Line name<input type="text" id="refLine" placeholder="e.g. Adelaide–Wolseley" list="lineList"></label>
+          <label class="f">Km<input type="number" id="refKm" step="0.001" placeholder="e.g. 12.000"></label>
+        </div>
+        <label class="f">Label (optional)<input type="text" id="refLabel" placeholder="e.g. Km board at Smith Rd LX"></label>
+        <div class="grid2">
+          <label class="f">Latitude<input type="number" id="refLat" step="0.000001"></label>
+          <label class="f">Longitude<input type="number" id="refLon" step="0.000001"></label>
+        </div>
+        <datalist id="lineList"></datalist>
+        <div class="btns">
+          <button class="btn" id="refPick">Pick on map</button>
+          <button class="btn" id="refHere">Use my location</button>
+          <button class="btn primary" id="refAdd">Save point</button>
+        </div>
+        <h2 id="refCount">Reference points</h2>
+        <div class="list" id="refList"></div>
+        <details>
+          <summary>Import or export (CSV)</summary>
+          <p class="note">Columns: <span class="km">line,km,lat,lon,label</span>. Paste rows from a spreadsheet or a surveyor's file.</p>
+          <textarea id="csvIn" placeholder="line,km,lat,lon,label&#10;Adelaide–Wolseley,12.000,-35.0123,138.7456,Km board 12"></textarea>
+          <div class="btns" style="margin-top:8px">
+            <button class="btn" id="csvImport">Import rows</button>
+            <button class="btn" id="csvCopy">Copy all as CSV</button>
+            <button class="btn" id="csvDown">Download CSV</button>
+          </div>
+        </details>
+      </section>
+
+      <!-- PLACES -->
+      <section class="tab" id="tab-places" hidden>
+        <p class="note">Access gates, laydown areas and site compounds. Tap the map and choose <b>Save place</b>. Each place keeps its rail km.</p>
+        <div class="list" id="placeList"></div>
+        <details>
+          <summary>Back up or move places</summary>
+          <textarea id="placesJson"></textarea>
+          <div class="btns" style="margin-top:8px">
+            <button class="btn" id="placesExport">Show backup</button>
+            <button class="btn" id="placesImport">Import backup</button>
+          </div>
+        </details>
+      </section>
+
+      <!-- VEHICLES -->
+      <section class="tab" id="tab-vehicles" hidden>
+        <p class="note">Enter each vehicle's real loaded size. The examples are placeholders, so change them to your fleet's figures. SA general access is 4.3 m high, 2.5 m wide and 19 m long for a semi. Anything over that needs a permit.</p>
+        <div id="vehList" style="display:flex;flex-direction:column;gap:10px"></div>
+        <div class="btns"><button class="btn" id="vehAdd">Add vehicle</button></div>
+      </section>
+    </div>
+  </aside>
+  <div id="map"></div>
+  <div class="mapbtns">
+    <button class="btn small" id="layerBtn">Satellite</button>
+    <button class="btn small" id="railBtn" aria-pressed="true">Rail lines on</button>
+    <button class="btn small" id="assetBtn" aria-pressed="true" title="Signals, points, location cases, LX masts and UPS rooms. Zoom in to see them.">Assets on</button>
+    <button class="btn small" id="locBtn">Locate me</button>
+  </div>
+</div>
+
+<div id="nav" hidden>
+  <div>
+    <div class="nav-top">
+      <svg class="nav-arrow" id="navArrow" viewBox="0 0 60 60" aria-hidden="true"></svg>
+      <div style="min-width:0">
+        <div class="nav-dist" id="navDist">–</div>
+        <div class="nav-instr" id="navInstr">Starting…</div>
+        <div class="nav-then" id="navThen"></div>
+      </div>
+    </div>
+    <div class="nav-alert" id="navAlert" hidden></div>
+  </div>
+  <div class="nav-bottom">
+    <div><div class="rem" id="navRemain">–</div><div class="eta" id="navEta"></div></div>
+    <div class="nav-km" id="navKm">Rail km –</div>
+    <div class="sp"></div>
+    <div class="btns" id="simCtl" hidden>
+      <button class="btn small" data-sim="1">1×</button>
+      <button class="btn small" data-sim="4">4×</button>
+      <button class="btn small" data-sim="16">16×</button>
+    </div>
+    <button class="btn small" id="navMute">Mute voice</button>
+    <button class="btn small primary" id="navStop">End</button>
+  </div>
+</div>
+
+<script>if(/[?&]phone\b/.test(location.search))window.CORRIDOR_PHONE=true /* preview the phone viewer locally: index.html?phone */</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+'use strict';
+/* ================= config ================= */
+const VALHALLA = 'https://valhalla1.openstreetmap.de/route';
+const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const SA_BBOX = {s:-38.1,n:-25.99,w:128.99,e:141.01};
+const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
+const SA_VIEWBOX = '129,-25.9,141.1,-38.2';
+const GA = {height:4.3,width:2.5,length:19};
+
+/* ================= storage ================= */
+const store = {
+  get(k,d){try{const v=localStorage.getItem('corridor.'+k);return v?JSON.parse(v):d}catch{return d}},
+  set(k,v){try{localStorage.setItem('corridor.'+k,JSON.stringify(v))}catch{}}
+};
+const EXAMPLE_VEHICLES = [
+  {id:'v1',name:'Hi-rail ute (example)',height:2.4,width:2.0,length:5.8,weight:3.5,axle:2.0,hazmat:false},
+  {id:'v2',name:'Hi-rail truck (example)',height:3.6,width:2.5,length:9.5,weight:15,axle:9,hazmat:false},
+  {id:'v3',name:'Float + excavator (example)',height:4.3,width:2.5,length:19,weight:42.5,axle:9,hazmat:false},
+];
+let vehicles = store.get('vehicles', EXAMPLE_VEHICLES);
+let vehId = store.get('vehicle', vehicles[1]?.id || vehicles[0]?.id);
+let refs = store.get('refs', []);       // user km reference points {id,line,km,lat,lon,label}
+let places = store.get('places', []);   // {id,name,lat,lon,km,line,note}
+const uid = () => Math.random().toString(36).slice(2,9);
+
+/* ================= small helpers ================= */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const R = 6371008.8, rad = d => d*Math.PI/180;
+function hav(a,b){const dLat=rad(b.lat-a.lat),dLon=rad(b.lon-a.lon);const x=Math.sin(dLat/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function bearing(a,b){const y=Math.sin(rad(b.lon-a.lon))*Math.cos(rad(b.lat));const x=Math.cos(rad(a.lat))*Math.sin(rad(b.lat))-Math.sin(rad(a.lat))*Math.cos(rad(b.lat))*Math.cos(rad(b.lon-a.lon));return (Math.atan2(y,x)*180/Math.PI+360)%360}
+// project point p onto segment a-b (local flat-earth, fine for short segments)
+function projSeg(p,a,b){const kx=Math.cos(rad(p.lat))*111320,ky=110574;const ax=(a.lon-p.lon)*kx,ay=(a.lat-p.lat)*ky,bx=(b.lon-p.lon)*kx,by=(b.lat-p.lat)*ky;const dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));const x=ax+t*dx,y=ay+t*dy;return {t,dist:Math.hypot(x,y),lat:p.lat+y/ky,lon:p.lon+x/kx}}
+function segIntersect(p1,p2,p3,p4){const kx=Math.cos(rad(p1.lat))*111320,ky=110574;const P=q=>[(q.lon-p1.lon)*kx,(q.lat-p1.lat)*ky];const [x1,y1]=P(p1),[x2,y2]=P(p2),[x3,y3]=P(p3),[x4,y4]=P(p4);const d=(x2-x1)*(y4-y3)-(y2-y1)*(x4-x3);if(!d)return null;const t=((x3-x1)*(y4-y3)-(y3-y1)*(x4-x3))/d,u=((x3-x1)*(y2-y1)-(y3-y1)*(x2-x1))/d;return (t>=0&&t<=1&&u>=0&&u<=1)?t:null}
+function fmtDist(m){return m>=10000?(m/1000).toFixed(0)+' km':m>=1000?(m/1000).toFixed(1)+' km':Math.round(m/10)*10+' m'}
+function fmtTime(s){const h=Math.floor(s/3600),m=Math.round((s%3600)/60);return h?`${h} h ${m} min`:`${m} min`}
+const fmtKm = k => k.toFixed(3);
+function parseLL(s){const m=String(s).trim().match(/^(-?\d{1,3}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)$/);if(!m)return null;let a=+m[1],b=+m[2];if(Math.abs(a)>90)[a,b]=[b,a];return {lat:a,lon:b}}
+function toast(msg,ms=2600){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),ms)}
+function decode6(str){let i=0,lat=0,lon=0;const out=[];while(i<str.length){for(const k of [0,1]){let r=0,s=0,b;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<s;s+=5}while(b>=32);const d=(r&1)?~(r>>1):(r>>1);if(k===0)lat+=d;else lon+=d}out.push({lat:lat/1e6,lon:lon/1e6})}return out}
+function simplify(pts,tol){ // Douglas-Peucker, metres
+  if(pts.length<3)return pts.slice();const keep=new Uint8Array(pts.length);keep[0]=keep[pts.length-1]=1;const st=[[0,pts.length-1]];
+  while(st.length){const [a,b]=st.pop();let md=0,mi=-1;for(let i=a+1;i<b;i++){const d=projSeg(pts[i],pts[a],pts[b]).dist;if(d>md){md=d;mi=i}}if(md>tol){keep[mi]=1;st.push([a,mi],[mi,b])}}
+  return pts.filter((_,i)=>keep[i])}
+class Heap{constructor(){this.a=[]}get size(){return this.a.length}
+  push(k,v){const a=this.a;a.push([k,v]);let i=a.length-1;while(i>0){const p=(i-1)>>1;if(a[p][0]<=a[i][0])break;[a[p],a[i]]=[a[i],a[p]];i=p}}
+  pop(){const a=this.a,top=a[0],last=a.pop();if(a.length){a[0]=last;let i=0;for(;;){const l=2*i+1,r=l+1;let m=i;if(l<a.length&&a[l][0]<a[m][0])m=l;if(r<a.length&&a[r][0]<a[m][0])m=r;if(m===i)break;[a[m],a[i]]=[a[i],a[m]];i=m}}return top}}
+
+async function overpass(q,timeoutMs=35000){let err;for(const u of OVERPASS){const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),timeoutMs);try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ac.signal});if(r.ok)return await r.json();err=new Error(`The live map data server is busy (${r.status}). Try again in a few minutes.`)}catch(e){err=new Error(e.name==='AbortError'?'The live map data server is not answering. Try again in a few minutes.':'Could not reach the map data server. Check your connection.')}finally{clearTimeout(tm)}}throw err}
+
+/* ================= map ================= */
+const map = L.map('map',{zoomControl:false}).setView([-34.93,138.60],10);
+L.control.zoom({position:'bottomright'}).addTo(map);
+// Phone viewer (window.CORRIDOR_PHONE, set by build-phone.mjs): a private claude.ai page can't load map tiles or reach the
+// routing, search and GPS services, so it draws the rail network from Corridor's own data and hides what needs them.
+const PHONE=!!window.CORRIDOR_PHONE;
+const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'});
+const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagery © Esri'});
+const railTiles = L.tileLayer('https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png',{maxZoom:19,subdomains:'abc',opacity:.75,attribution:'Rail © OpenRailwayMap'});
+if(!PHONE){street.addTo(map);railTiles.addTo(map);map.attributionControl.addAttribution('Truck routing: Valhalla / FOSSGIS')}
+else{map.attributionControl.addAttribution('Track © OpenStreetMap contributors');['#layerBtn','#railBtn','#locBtn','#myLoc','#csvDown'].forEach(s=>{const e=$(s);if(e)e.hidden=true});
+  $('#phoneNote').hidden=false;document.documentElement.classList.add('phone')}
+// rail network drawn as lines (phone viewer): metro broad gauge, ARTC/standard gauge, sidings fainter
+const railVec=L.layerGroup().addTo(map),railCanvas=L.canvas({padding:.4});
+function drawRailVector(rail){railVec.clearLayers();
+  const css=getComputedStyle(document.documentElement),cMain=css.getPropertyValue('--rail').trim()||'#3b3f44',cMetro=css.getPropertyValue('--info').trim()||'#2c6aa0';
+  for(const [name,service,c] of rail){const pts=[];for(let i=0;i<c.length;i+=2)pts.push([c[i],c[i+1]]);
+    const metro=/gawler|seaford|belair line|outer harbou?r|grange|flinders|tonsley|port dock/i.test(name);
+    L.polyline(pts,{renderer:railCanvas,color:metro?cMetro:cMain,weight:service?1.5:metro?3:2.6,opacity:service?.55:.95,interactive:false}).addTo(railVec)}}
+const routeLayer = L.layerGroup().addTo(map), hazLayer = L.layerGroup().addTo(map), refLayer = L.layerGroup().addTo(map), placeLayer = L.layerGroup().addTo(map), tmpLayer = L.layerGroup().addTo(map);
+$('#layerBtn').onclick = () => { if(map.hasLayer(sat)){map.removeLayer(sat);street.addTo(map);$('#layerBtn').textContent='Satellite'} else {map.removeLayer(street);sat.addTo(map);sat.bringToBack();$('#layerBtn').textContent='Street map'} };
+$('#railBtn').onclick = () => { const on=map.hasLayer(railTiles); on?map.removeLayer(railTiles):railTiles.addTo(map); $('#railBtn').textContent= on?'Rail lines off':'Rail lines on'; $('#railBtn').setAttribute('aria-pressed',String(!on)); };
+const pinIcon = c => L.divIcon({className:'',html:`<div class="pin ${c}"></div>`,iconSize:[26,26],iconAnchor:[4,26]});
+let fromMarker=null,toMarker=null,meMarker=null;
+
+/* ================= panel ui ================= */
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+function showTab(t){document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===t)));document.querySelectorAll('section.tab').forEach(s=>s.hidden=s.id!=='tab-'+t);$('#panel').classList.remove('collapsed');try{localStorage.setItem('corridor.tab',t)}catch{}}
+$('#grab').onclick=()=>{$('#panel').classList.toggle('collapsed');setTimeout(()=>map.invalidateSize(),50)};
+
+/* ================= vehicles ================= */
+const curVeh = () => vehicles.find(v=>v.id===vehId) || vehicles[0];
+function renderVehicles(){
+  $('#vehSel').innerHTML = vehicles.map(v=>`<option value="${v.id}" ${v.id===vehId?'selected':''}>${esc(v.name)} · ${v.height} m · ${v.weight} t</option>`).join('');
+  $('#vehList').innerHTML = vehicles.map(v=>`<div class="vcard ${v.id===vehId?'sel':''}" data-id="${v.id}">
+    <div class="row"><input type="text" id="vn-${v.id}" data-k="name" value="${esc(v.name)}" aria-label="Vehicle name"><button class="btn small" data-act="use">${v.id===vehId?'Selected':'Use'}</button><button class="btn small" data-act="del" aria-label="Delete vehicle">Delete</button></div>
+    <div class="grid3">
+      <label class="f">Height m<input type="number" id="vh-${v.id}" data-k="height" step="0.05" value="${v.height}"></label>
+      <label class="f">Width m<input type="number" id="vw-${v.id}" data-k="width" step="0.05" value="${v.width}"></label>
+      <label class="f">Length m<input type="number" id="vl-${v.id}" data-k="length" step="0.1" value="${v.length}"></label>
+      <label class="f">Gross t<input type="number" id="vg-${v.id}" data-k="weight" step="0.5" value="${v.weight}"></label>
+      <label class="f">Axle t<input type="number" id="va-${v.id}" data-k="axle" step="0.5" value="${v.axle}"></label>
+      <label class="f">Dangerous goods<select id="vd-${v.id}" data-k="hazmat"><option value="0" ${!v.hazmat?'selected':''}>No</option><option value="1" ${v.hazmat?'selected':''}>Yes</option></select></label>
+    </div></div>`).join('');
+  vehWarn();
+}
+$('#vehList').addEventListener('change',e=>{const card=e.target.closest('.vcard');if(!card)return;const v=vehicles.find(x=>x.id===card.dataset.id);const k=e.target.dataset.k;if(!k)return;v[k]=k==='name'?e.target.value:k==='hazmat'?e.target.value==='1':parseFloat(e.target.value)||0;store.set('vehicles',vehicles);renderVehicles()});
+$('#vehList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const id=b.closest('.vcard').dataset.id;if(b.dataset.act==='use'){vehId=id;store.set('vehicle',vehId)}if(b.dataset.act==='del'&&vehicles.length>1){vehicles=vehicles.filter(v=>v.id!==id);if(vehId===id)vehId=vehicles[0].id;store.set('vehicles',vehicles);store.set('vehicle',vehId)}renderVehicles()});
+$('#vehAdd').onclick=()=>{const v={id:uid(),name:'New vehicle',height:3.5,width:2.5,length:10,weight:15,axle:9,hazmat:false};vehicles.push(v);vehId=v.id;store.set('vehicles',vehicles);store.set('vehicle',vehId);renderVehicles()};
+$('#vehSel').onchange=e=>{vehId=e.target.value;store.set('vehicle',vehId);renderVehicles()};
+function vehWarn(){const v=curVeh();const over=[];if(v.height>GA.height)over.push(`${v.height} m high`);if(v.width>GA.width)over.push(`${v.width} m wide`);if(v.length>GA.length)over.push(`${v.length} m long`);
+  $('#vehWarn').innerHTML=over.length?`<div class="banner bad">Over general access limits (${over.join(', ')}). This vehicle needs an NHVR permit for its exact route.</div>`:'';}
+
+/* ================= geocoding / inputs ================= */
+const ends = {from:null,to:null}; // {lat,lon,label}
+function setEnd(which,p,label){
+  ends[which]={lat:p.lat,lon:p.lon,label:label||`${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`};
+  $('#'+which+'In').value=ends[which].label;$('#'+which+'Res').hidden=true;
+  const mk=L.marker([p.lat,p.lon],{icon:pinIcon(which==='from'?'a':'b'),draggable:true}).addTo(tmpLayer);
+  mk.on('dragend',()=>{const ll=mk.getLatLng();setEnd(which,{lat:ll.lat,lon:ll.lng})});
+  if(which==='from'){fromMarker&&tmpLayer.removeLayer(fromMarker);fromMarker=mk}else{toMarker&&tmpLayer.removeLayer(toMarker);toMarker=mk}
+  if(ends.from&&ends.to)planRoute();
+}
+async function search(which){
+  const q=$('#'+which+'In').value.trim();if(!q)return;
+  const ll=parseLL(q);if(ll){setEnd(which,ll);map.setView([ll.lat,ll.lon],15);return}
+  const box=$('#'+which+'Res');box.hidden=false;
+  const qn=q.toLowerCase().replace(/[\s()]/g,'');
+  const assetHits=qn.length<2?[]:Metro.assets.filter(a=>a.lat!=null).map(a=>{const nn=a.name.toLowerCase().replace(/[\s()]/g,'');return {a,s:nn===qn?0:nn.startsWith(qn)?1:nn.includes(qn)?2:9}}).filter(x=>x.s<9).sort((x,y)=>x.s-y.s||x.a.name.length-y.a.name.length).slice(0,6)
+    .map(({a})=>({lat:a.lat,lon:a.lon,name:`${ATYPE[a.t].n} ${a.name}`,sub:[a.line,a.loc,a.km!=null?'km '+fmtKm(a.km):a.kmArtc!=null?'ARTC km '+fmtKm(a.kmArtc):''].filter(Boolean).join(' · ')}));
+  const local=[...assetHits,...places.filter(p=>p.name.toLowerCase().includes(q.toLowerCase())).map(p=>({lat:p.lat,lon:p.lon,name:p.name,sub:'Saved place'+(p.km!=null?` · km ${fmtKm(p.km)}`:'')}))];
+  box.innerHTML=local.length?'':'<button disabled>Searching…</button>';
+  let found=[];
+  if(!PHONE)try{const r=await fetch(`${NOMINATIM}?format=jsonv2&limit=6&countrycodes=au&viewbox=${SA_VIEWBOX}&q=${encodeURIComponent(q)}`);const j=await r.json();found=j.map(x=>({lat:+x.lat,lon:+x.lon,name:x.display_name.split(',').slice(0,2).join(','),sub:x.display_name.split(',').slice(2,5).join(',')}))}catch{}
+  const all=[...local,...found];
+  box.innerHTML=all.length?all.map((x,i)=>`<button data-i="${i}">${esc(x.name)}<small>${esc(x.sub)}</small></button>`).join(''):'<button disabled>No matches. Try a suburb or road name, or tap the map.</button>';
+  box.onclick=e=>{const b=e.target.closest('button[data-i]');if(!b)return;const x=all[+b.dataset.i];setEnd(which,x,x.name);map.setView([x.lat,x.lon],14)};
+}
+['from','to'].forEach(w=>$('#'+w+'In').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search(w)}}));
+function getPos(){return new Promise((res,rej)=>{if(!navigator.geolocation)return rej(new Error('This browser cannot share location.'));navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy}),e=>rej(new Error(e.code===1?'Location is blocked. Allow location for this page in your browser settings.':'Could not get your location.')),{enableHighAccuracy:true,timeout:15000})})}
+$('#myLoc').onclick=async()=>{try{const p=await getPos();setEnd('from',p,'My location');map.setView([p.lat,p.lon],14)}catch(e){toast(e.message)}};
+$('#locBtn').onclick=async()=>{try{const p=await getPos();meMarker&&map.removeLayer(meMarker);meMarker=L.circleMarker([p.lat,p.lon],{radius:8,color:'#fff',weight:3,fillColor:'#2c6aa0',fillOpacity:1}).addTo(map);map.setView([p.lat,p.lon],15)}catch(e){toast(e.message)}};
+$('#goBtn').onclick=()=>{if(!ends.from&&$('#fromIn').value)return search('from');if(!ends.to&&$('#toIn').value)return search('to');if(!ends.from||!ends.to)return toast('Set a start and a destination first.');planRoute()};
+['from','to'].forEach(w=>$('#'+w+'In').addEventListener('input',()=>{ends[w]=null}));
+
+/* ================= rail graph & km ================= */
+const Rail = {nodes:new Map(),adj:new Map(),segs:[],segKeys:new Set(),loaded:[],osmRefs:new Map(),gen:0,grid:new Map()};
+const GRID=50; // cells of 0.02° (~2 km)
+const cellKey=(la,lo)=>Math.floor(la*GRID)+':'+Math.floor(lo*GRID);
+function addEdge(a,b,w){(Rail.adj.get(a)||Rail.adj.set(a,[]).get(a)).push([b,w]);(Rail.adj.get(b)||Rail.adj.set(b,[]).get(b)).push([a,w])}
+function addSeg(s){Rail.segs.push(s);const A=Rail.nodes.get(s.a),B=Rail.nodes.get(s.b);const ks=new Set([cellKey(A.lat,A.lon),cellKey(B.lat,B.lon),cellKey((A.lat+B.lat)/2,(A.lon+B.lon)/2)]);
+  // long segments: also index cells along the way
+  const n=Math.ceil(s.len/1500);for(let i=1;i<n;i++)ks.add(cellKey(A.lat+(B.lat-A.lat)*i/n,A.lon+(B.lon-A.lon)*i/n));
+  for(const k of ks)(Rail.grid.get(k)||Rail.grid.set(k,[]).get(k)).push(s)}
+/* Bundled SA data (data/sa.json, built by build-sa-data.mjs) */
+const Bundle={ok:false,lx:[],bridges:[],limits:[],built:null};
+const pairs=c=>{const o=[];for(let i=0;i<c.length;i+=2)o.push({lat:c[i],lon:c[i+1]});return o};
+async function loadBundle(){
+  try{const r=await fetch('data/sa.json');if(!r.ok)throw 0;const d=await r.json();
+    for(const [name,service,c] of d.rail){let pk=null,pp=null;for(let i=0;i<c.length;i+=2){const k=c[i]+','+c[i+1];let p=Rail.nodes.get(k);if(!p){p={lat:c[i],lon:c[i+1]};Rail.nodes.set(k,p)}
+      if(pk!=null&&pk!==k){const key=pk<k?pk+'|'+k:k+'|'+pk;if(!Rail.segKeys.has(key)){Rail.segKeys.add(key);const len=hav(pp,p);addEdge(pk,k,len);addSeg({a:pk,b:k,len,name,service})}}pk=k;pp=p}}
+    Bundle.lx=d.lx.map(([lat,lon,ctl,name])=>({lat,lon,ctl,name}));
+    Bundle.bridges=d.bridges.map(([name,c])=>({name,g:pairs(c)}));
+    Bundle.limits=d.limits.map(([mh,mw,name,c])=>({mh,mw,name,g:pairs(c)}));
+    Bundle.ok=true;Bundle.built=d.built;Rail.loaded.push(SA_BBOX);Rail.gen++;if(PHONE)drawRailVector(d.rail);
+    $('#dataNote').innerHTML=`SA rail data on board: ${d.rail.length.toLocaleString()} track sections, ${d.lx.length.toLocaleString()} level crossings, ${d.bridges.length} rail bridges, ${d.limits.length} height/load-limited roads (OpenStreetMap, ${new Date(d.built).toLocaleDateString('en-AU')}). Works without the live data server.`;
+  }catch{$('#dataNote').textContent='SA rail data file not found, so live map data is used instead (slower, and needs signal).'}
+}
+/* Corridor asset register: one set of signalling assets merged from every source (data/metro.json, sats-signals.json,
+   artc.json, osm-signalling.json). Same kind of asset, same look, whatever the source; each keeps a source tag for checking. */
+const Metro={ok:false,assets:[],refs:new Map(),lines:new Set(),linesLc:new Set(),built:null};
+const ATYPE={sig:{n:'Signal',c:'#d23c2a'},pts:{n:'Points',c:'#2c6aa0',pl:'sets of points'},loc:{n:'Location case',c:'#7a4fb5'},lx:{n:'LX mast',c:'#e0a100',pl:'LX masts'},ups:{n:'UPS / generator',c:'#2f7d4f',pl:'UPS / generator rooms'},
+  artc:{n:'ARTC loop',c:'#1d1d1b',big:true,pl:'ARTC loops'},obox:{n:'Signal box',c:'#5b4636'},ocab:{n:'Trackside cabinet',c:'#7a4fb5'},
+  oder:{n:'Derailer',c:'#b8860b'},obuf:{n:'Buffer stop',c:'#555b60'},odia:{n:'Diamond crossing',c:'#2c6aa0'},oaxle:{n:'Axle counter',c:'#0f7c7c'},okm:{n:'Km post',c:'#1d1d1b'},oother:{n:'Rail item',c:'#777d82'}};
+const OSM_T={signal:'sig',switch:'pts',box:'obox',cabinet:'ocab',derail:'oder',buffer:'obuf',diamond:'odia',axle:'oaxle',km:'okm',other:'oother'};
+const SRC_NAME={metro:'AMPRN asset location map',sats:'SA Track and Signal signal list',artc:'ARTC Route Access Standard',osm:'OpenStreetMap'};
+const MAIN_LINES=['Gawler','Outer Harbor','Grange','Belair','Seaford','Flinders','ARTC','ARTC Adelaide–Wolseley','ARTC Adelaide–Crystal Brook','ARTC Coonamia–Crystal Brook','ARTC Coonamia–Kalgoorlie'];
+const normLine=s=>String(s||'').trim().toLowerCase();
+const canonLine=s=>/^gawler central$/i.test(String(s).trim())?'Gawler':String(s||'').trim();
+const assetRenderer=L.canvas({padding:.3});
+const assetLayer=L.layerGroup(),loopLayer=L.layerGroup(),assetLabels=L.layerGroup();let assetsOn=store.get('assets',true); // loops show from far out, everything else close in
+async function loadMetro(){
+  // each source file is optional: the public build ships only OpenStreetMap data and the app works with whatever is there
+  try{const r=await fetch('data/metro.json').catch(()=>null);const d=r&&r.ok?await r.json():{assets:[],lines:[]};
+    Metro.assets=d.assets.map(([t,name,lat,lon,km,kmArtc,line,also,loc,mx,asset,side,cdms],i)=>({i,t,name,lat,lon,km,kmArtc,line:canonLine(line),also:(also||[]).map(canonLine),loc,mx,asset,side,cdms,src:'metro'}));
+    // results of checking each km mark against its neighbours (data/metro-check.json)
+    let chk={toMetro:[],skip:[]};try{const c=await fetch('data/metro-check.json');if(c.ok)chk=await c.json()}catch{}
+    const toMetro=new Map(chk.toMetro.map(x=>[x.key,x])),skip=new Map(chk.skip.map(x=>[x.key+'|'+x.fam,x]));
+    Metro.sections=(d.lines||[]).map(([name,desc,gauge,ctl,kind,c])=>({name,desc,gauge,ctl,kind,g:pairs(c)})); // track sections from the asset map
+    for(const a of Metro.assets){if(a.lat==null){a.placeLine=a.line;a.fam=a.kmArtc!=null&&a.km==null?'ARTC':'AMPRN';continue} // no position: placed by km later
+      const label=`${ATYPE[a.t].n} ${a.name}`,key=a.t+'|'+a.name,tm=toMetro.get(key);
+      a.suspect=skip.get(key+'|AMPRN')||skip.get(key+'|ARTC')||null;
+      const addM=km=>{if(skip.has(key+'|AMPRN'))return;const line=/^artc/i.test(a.line)?(a.also[0]||''):a.line;Metro.refs.set('m'+a.i,{id:'m'+a.i,line,also:a.also,fam:'AMPRN',km,lat:a.lat,lon:a.lon,label,src:'metro'})};
+      // assets on ARTC track give ARTC km only: their metro km belongs to the metro track beside them
+      if(a.km!=null&&!(/^artc/i.test(a.line)&&a.kmArtc!=null))addM(a.km);
+      if(tm&&a.km==null&&a.kmArtc!=null)addM(a.kmArtc); // tagged ARTC, but the value is metro km
+      if(a.kmArtc!=null&&!(tm&&tm.dropArtc)&&!skip.has(key+'|ARTC'))Metro.refs.set('a'+a.i,{id:'a'+a.i,line:'ARTC',also:[],fam:'ARTC',km:a.kmArtc,lat:a.lat,lon:a.lon,label,src:'metro'})}
+    for(const r of Metro.refs.values())if(r.fam==='AMPRN'&&r.line){Metro.lines.add(r.line);Metro.linesLc.add(normLine(r.line))}
+    // ARTC crossing loops with km (data/artc.json, from ARTC's Route Access Standard)
+    let nArtc=0,nOsm=0,nOsmDup=0;
+    try{const r2=await fetch('data/artc.json');if(r2.ok){const ad=await r2.json();
+      for(const [sec,fam,line,name,km,loopLen,lat,lon,how,check] of ad.locs){const i=Metro.assets.length;
+        Metro.assets.push({i,t:'artc',name,lat,lon,km:null,kmArtc:km,line,also:[],loc:`${loopLen?loopLen+' m loop · ':''}ARTC Route Access Standard ${sec}`,mx:'',asset:'',side:'',cdms:'',src:'artc',how,check,fam,placeLine:lat==null?line:undefined});
+        if(check||lat==null)continue; // placed wrongly on the map, or not found (placed by km later): shown, but left out of rail km
+        Metro.refs.set('r'+i,{id:'r'+i,line,also:[],fam,km,lat,lon,label:`ARTC ${name}`,src:'artc'});nArtc++}}}catch{}
+    // SA Track and Signal signal location lists (data/sats-signals.json): numbers, types, km and GPS for metro and ARTC lines.
+    // A signal the asset map already has (same number within 80 m) gets these details added; others become new dots.
+    // ARTC signals also become km reference points, one km system per list section (the lists mark where km resets).
+    let nSats=0,nTwin=0,nSatsRef=0;
+    try{const r4=await fetch('data/sats-signals.json');if(r4.ok){const sd=await r4.json();
+      // signal numbers compared without annotations: "753(A)" (asset map) = "753" = "753 [nps]"
+      const nn=s=>String(s).toUpperCase().replace(/\[.*?[\]}]/g,'').replace(/\(.*?\)/g,'').replace(/[^A-Z0-9]/g,'');
+      let sk=new Map();try{const c=await fetch('data/sats-check.json');if(c.ok)sk=new Map((await c.json()).skip.map(x=>[x.line+'|'+x.sig+'|'+x.km,x]))}catch{}
+      const byNum=new Map();for(const a of Metro.assets)if(a.t==='sig'&&a.src==='metro'){const k=nn(a.name);(byNum.get(k)||byNum.set(k,[]).get(k)).push(a)}
+      const SATS_METRO={'Belair line':'Belair','Seaford/Tonsley line':'Seaford','Port line (Outer Harbor/Grange)':'Outer Harbor','Gawler line':'Gawler'};
+      for(const [line,dirn,loc,sig,type,km,lat,lon,track,sys] of sd.signals){const artc=/^ARTC/.test(line);
+        if(lat==null){if(km!=null&&(artc||SATS_METRO[line]))Metro.assets.push({i:Metro.assets.length,t:'sig',name:sig,lat:null,lon:null,km:artc?null:km,kmArtc:artc?km:null,line,also:[],loc,mx:'',asset:type,side:dirn,cdms:'',src:'sats',track,
+          placeLine:artc?line:SATS_METRO[line],fam:artc?'ARTC-'+sys:'AMPRN'});continue} // no GPS in the list: placed by its km once the track is loaded
+        const bad=sk.get(line+'|'+sig+'|'+km)||null;
+        const twin=nn(sig)?(byNum.get(nn(sig))||[]).find(a=>a.lat!=null&&hav(a,{lat,lon})<80):null;
+        if(twin){twin.sats={line,dirn,loc,type,km,track};nTwin++}
+        else{Metro.assets.push({i:Metro.assets.length,t:'sig',name:sig,lat,lon,km:artc?null:km,kmArtc:artc?km:null,line,also:[],loc,mx:'',asset:type,side:dirn,cdms:'',src:'sats',track,suspect:bad,
+          placeAlt:km!=null&&(artc||SATS_METRO[line])?{line:artc?line:SATS_METRO[line],fam:artc?'ARTC-'+sys:'AMPRN'}:null});nSats++} // placeAlt: re-place by km if the GPS turns out to be off the track
+        if(artc&&km!=null&&!bad&&!/^-+$/.test(sig)){const id='s'+nSatsRef;Metro.refs.set(id,{id,line,also:[],fam:'ARTC-'+sys,km,lat,lon,label:`Signal ${sig}`,src:'sats'});nSatsRef++}}}}catch{}
+    // OpenStreetMap last: a signal or set of points already in the register within 15 m is the same asset, so it isn't added twice
+    try{const r3=await fetch('data/osm-signalling.json');if(r3.ok){const od=await r3.json();
+      for(const [k,ref,lat,lon,detail,osm] of od.items){const t=OSM_T[k]||'oother';
+        if((t==='sig'||t==='pts')&&Metro.assets.some(a=>a.t===t&&a.src!=='osm'&&a.lat!=null&&Math.abs(a.lat-lat)<0.0003&&Math.abs(a.lon-lon)<0.0004&&hav(a,{lat,lon})<15)){nOsmDup++;continue}
+        Metro.assets.push({i:Metro.assets.length,t,name:ref,lat,lon,km:null,kmArtc:null,line:'',also:[],loc:detail,mx:'',asset:'',side:'',cdms:'',src:'osm',osm});nOsm++}}}catch{}
+    Metro.extra={nArtc,nOsm,nOsmDup,nSats,nTwin,nSatsRef};
+    Metro.ok=true;Metro.built=d.built;drawAssets();renderRefs();updatePlaces();
+    const cnt={};for(const a of Metro.assets){const k=a.t;cnt[k]=(cnt[k]||0)+1}
+    const pl=(n,ty)=>`${n.toLocaleString()} ${n===1?ty.n.toLowerCase():ty.pl||ty.n.toLowerCase()+'s'}`;
+    const kinds=['sig','pts','loc','lx','ups','obox','ocab','obuf','odia','oder','oaxle','okm','artc','oother'].filter(t=>cnt[t]).map(t=>pl(cnt[t],ATYPE[t]));
+    // without built-in km marks (public build), the Rail km tab explains reference points instead
+    if(![...Metro.refs.values()].length){$('#kmBanner').innerHTML='Corridor works out rail km from <b>reference points</b> you add: a km board you can see, or a chainage off the design drawings. Two on the same line are enough, and it measures along the real track between them.'}
+    if(!Metro.assets.length){$('#metroNote').textContent='';return}
+    $('#metroNote').innerHTML=`<b>Corridor asset register:</b> ${kinds.join(', ')}. Tap any one for its number, line, km and details, or search it by name.<br><br>`
+      +(Metro.refs.size?`Rail km uses ${[...Metro.refs.values()].filter(r=>r.fam==='AMPRN').length} metro km marks, ${nSatsRef} ARTC signals and ${nArtc} ARTC loops. Checked against each other along the track: metro marks agree to 7 m (median, 96% within 50 m), ARTC signals to about 6 m, and between country loops it's ±1–2 km. Entries that disagree with their neighbours are flagged in their popup and left out of km. Km is approximate, so check against a km board before relying on it.<br>`:'')
+      +`<span class="note">Built from ${[...new Set(Metro.assets.map(a=>a.src))].map(s=>({metro:'the AMPRN asset location map',sats:"SA Track and Signal's signal lists",artc:"ARTC's Route Access Standard",osm:'OpenStreetMap (© contributors, ODbL)'})[s]).filter(Boolean).join(', ')}.${nTwin?` ${nTwin} signals appear in two sources and are shown once.`:''}${nOsmDup?` ${nOsmDup} OpenStreetMap duplicates are merged.`:''}</span>`;
+  }catch{$('#metroNote').textContent='Adelaide Metro asset file not found.'}
+}
+function assetPopup(a){const ty=ATYPE[a.t];const row=(k,v)=>v?`<div><span class="note">${k}</span> ${v}</div>`:'';
+  // source tag at the foot of the popup, so an odd-looking entry can be checked against where it came from
+  const srcLine=`<div class="note" style="margin-top:6px">Source: ${esc(SRC_NAME[a.src]||'')}${a.sats?' and SA Track and Signal':''}${a.src==='osm'?` (<a href="https://www.openstreetmap.org/${{n:'node',w:'way',r:'relation'}[a.osm[3]]}/${a.osm.slice(4)}" target="_blank" rel="noopener">${esc(a.osm.slice(3))}</a>)`:''}${a.src==='artc'?`; placed by ${esc(a.how)}`:''}</div>`;
+  const checkBanner=a.check?`<div class="banner bad" style="margin:6px 0;padding:6px 8px">This dot is probably in the wrong spot (${esc(a.check)}), so Corridor leaves it out of rail km.</div>`:'';
+  return `<div class="pp"><div style="font-weight:700;font-size:15px">${esc(ty.n)} ${esc(a.name)||'<span class="note">(no number recorded)</span>'}</div>${a.asset&&a.asset!==ty.n?`<div class="note">${esc(a.asset)}</div>`:''}${checkBanner}
+    <div style="margin:6px 0;line-height:1.5">${row('Line',esc([a.line,...a.also].filter(Boolean).join(', ')))}${a.km!=null?row('Metro km',`<b class="km">${fmtKm(a.km)}</b>`):''}${a.kmArtc!=null?row('ARTC km',`<b class="km">${fmtKm(a.kmArtc)}</b>`):''}
+    ${a.placed?`<div class="banner" style="margin:6px 0;padding:6px 8px">${esc(a.placed)}</div>`:''}
+    ${a.suspect?`<div class="banner bad" style="margin:6px 0;padding:6px 8px">This km doesn't match where it's pinned: the assets either side put this spot at about km ${fmtKm(a.suspect.expected)}. Either the km or the position is wrong, so Corridor leaves it out of rail km.</div>`:''}
+    ${row('Location',esc(a.loc))}${row(a.src==='sats'?'Direction':'Side',esc(a.side))}${row('Track',esc(a.track))}
+    ${a.sats?`${row('Signal type',esc(a.sats.type))}${row('Direction',esc(a.sats.dirn))}${row('Track',esc(a.sats.track))}`:''}${row('Maximo',a.mx?`<span class="km">${esc(a.mx)}</span>`:'')}${row('CDMS',esc(a.cdms))}<div class="coord">${a.lat.toFixed(6)}, ${a.lon.toFixed(6)}</div>${srcLine}</div>
+    <div class="btns"><button class="btn small" data-a="from">Start here</button><button class="btn small primary" data-a="to">Go here</button><button class="btn small" data-a="place">Save place</button></div></div>`}
+function drawAssets(){assetLayer.clearLayers();loopLayer.clearLayers();
+  for(const a of Metro.assets){if(a.lat==null)continue;const ty=ATYPE[a.t];const m=L.circleMarker([a.lat,a.lon],ty.ring?{renderer:assetRenderer,radius:4.5,color:ty.c,weight:2.5,fillColor:'#fff',fillOpacity:1,bubblingMouseEvents:false}
+      :{renderer:assetRenderer,radius:ty.big?7:a.t==='sig'||a.t==='ssig'?5.5:4.5,color:ty.edge||'#fff',weight:ty.big||ty.edge?2.5:1.5,fillColor:ty.c,fillOpacity:1,bubblingMouseEvents:false});
+    m.bindTooltip(`${ty.n} ${esc(a.name)}${a.km!=null?' · km '+fmtKm(a.km):a.kmArtc!=null?' · ARTC km '+fmtKm(a.kmArtc):''}`,{direction:'top',offset:[0,-4]});
+    m.bindPopup(()=>assetPopup(a),{maxWidth:300});
+    m.on('popupopen',e=>{const el=e.popup.getElement();el.querySelector('.btns').onclick=ev=>{const act=ev.target.dataset.a;if(!act)return;map.closePopup();const nm=`${ATYPE[a.t].n} ${a.name}`;
+      if(act==='from'||act==='to'){setEnd(act,a,nm);showTab('route')}if(act==='place')savePlace(a,nm)}});
+    m.addTo(a.t==='artc'?loopLayer:assetLayer)}
+  updateAssets()}
+function updateAssets(){const z=map.getZoom(),show=assetsOn&&Metro.ok&&z>=13,showLoops=assetsOn&&Metro.ok&&z>=7;
+  if(show&&!map.hasLayer(assetLayer))assetLayer.addTo(map);if(!show&&map.hasLayer(assetLayer))map.removeLayer(assetLayer);
+  if(showLoops&&!map.hasLayer(loopLayer))loopLayer.addTo(map);if(!showLoops&&map.hasLayer(loopLayer))map.removeLayer(loopLayer);
+  assetLabels.clearLayers();
+  if(show&&z>=17){const b=map.getBounds().pad(.1);let n=0;
+    for(const a of Metro.assets){if(a.lat==null||a.t==='ups'||a.t==='food'||!a.name||(z<18&&!['sig','ssig','pts','osig','osw','obox','artc'].includes(a.t))||!b.contains([a.lat,a.lon]))continue;if(++n>300)break;
+      L.marker([a.lat,a.lon],{icon:L.divIcon({className:'',html:`<div class="assetlab">${esc(a.name)}</div>`,iconSize:[0,0]}),interactive:false}).addTo(assetLabels)}
+    if(!map.hasLayer(assetLabels))assetLabels.addTo(map)}}
+map.on('zoomend moveend',updateAssets);
+// Phone viewer has no street map, so name the places along the line: ARTC loops (country towns) from zoom 7,
+// and station/location names from the signal lists and asset map from zoom 11.
+const placeLabels=L.layerGroup().addTo(map);let places2=null;
+function buildPlaces(){const g=new Map();
+  for(const a of Metro.assets){if(a.lat==null)continue;let n=a.src==='sats'?a.loc:a.src==='metro'&&a.loc&&!/\d/.test(a.loc)?a.loc:'';if(!n||/in section|yard|depot|^-|road|rd$/i.test(n))continue;
+    n=n.replace(/\s*\(.*\)\s*/g,' ').trim().toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());if(n.length<3||n.length>26)continue;
+    const e=g.get(n)||g.set(n,{n,lat:0,lon:0,c:0}).get(n);if(e.c&&hav(e,a)>3000)continue;e.lat=(e.lat*e.c+a.lat)/(e.c+1);e.lon=(e.lon*e.c+a.lon)/(e.c+1);e.c++}
+  const towns=Metro.assets.filter(a=>a.t==='artc'&&a.lat!=null).map(a=>({n:a.name,lat:a.lat,lon:a.lon,town:true}));
+  places2={local:[...g.values()].filter(e=>e.c>=2),towns}}
+function updatePlaces(){placeLabels.clearLayers();if(!PHONE||!Metro.ok)return;if(!places2)buildPlaces();const z=map.getZoom(),b=map.getBounds().pad(.2);
+  const list=z>=11?places2.local:z>=7?places2.towns:[];const shown=[];
+  for(const p of list){if(!b.contains([p.lat,p.lon]))continue;const pt=map.latLngToContainerPoint([p.lat,p.lon]);if(shown.some(q=>Math.abs(q.x-pt.x)<90&&Math.abs(q.y-pt.y)<22))continue;shown.push(pt);
+    L.marker([p.lat,p.lon],{icon:L.divIcon({className:'',html:`<div class="placelab${p.town?' big':''}">${esc(p.n)}</div>`,iconSize:[0,0]}),interactive:false}).addTo(placeLabels)}}
+map.on('zoomend moveend',updatePlaces);
+$('#assetBtn').textContent=assetsOn?'Assets on':'Assets off';$('#assetBtn').setAttribute('aria-pressed',String(assetsOn));
+$('#assetBtn').onclick=()=>{assetsOn=!assetsOn;store.set('assets',assetsOn);$('#assetBtn').textContent=assetsOn?'Assets on':'Assets off';$('#assetBtn').setAttribute('aria-pressed',String(assetsOn));updateAssets();if(assetsOn&&map.getZoom()<13)toast('Zoom in to see signals, points and location cases.')};
+
+// "LX 52" from the nearest metro LX mast (masts are named 52A, 52B… or P52C for pedestrian)
+function lxName(p){let best=null;for(const a of Metro.assets){if(a.t!=='lx'||a.lat==null||Math.abs(a.lat-p.lat)>0.001||Math.abs(a.lon-p.lon)>0.0012)continue;const d=hav(p,a);if(d<70&&(!best||d<best.d))best={a,d}}
+  if(!best)return '';const m=best.a.name.match(/^(P?)(\d+)/i);return m?(m[1]?'Ped crossing ':'Level crossing LX ')+m[2]:''}
+function bboxOf(pts,padM){let s=90,n=-90,w=180,e=-180;for(const p of pts){s=Math.min(s,p.lat);n=Math.max(n,p.lat);w=Math.min(w,p.lon);e=Math.max(e,p.lon)}const dl=padM/111000,dn=padM/(111000*Math.cos(rad((s+n)/2)));return {s:s-dl,n:n+dl,w:w-dn,e:e+dn}}
+const covered = b => Rail.loaded.some(l=>l.s<=b.s&&l.w<=b.w&&l.n>=b.n&&l.e>=b.e);
+let railLoading=null;
+let bundleP=null;
+async function ensureRail(b){
+  if(bundleP)await bundleP;
+  if(covered(b))return; if(railLoading){await railLoading; if(covered(b))return;}
+  railLoading=(async()=>{
+    const bb=`${b.s.toFixed(5)},${b.w.toFixed(5)},${b.n.toFixed(5)},${b.e.toFixed(5)}`;
+    const q=`[out:json][timeout:90];way["railway"~"^(rail|light_rail|narrow_gauge|preserved|construction)$"](${bb});out geom;node["railway:position"](${bb});out;`;
+    const d=await overpass(q);
+    for(const el of d.elements){
+      if(el.type==='node'){const km=parseFloat(String(el.tags['railway:position']).replace(',','.'));if(isFinite(km))Rail.osmRefs.set('osm'+el.id,{id:'osm'+el.id,line:'',km,lat:el.lat,lon:el.lon,label:'Mapped km post',src:'osm'});continue}
+      const ids=el.nodes,g=el.geometry;if(!ids||!g)continue;
+      const name=el.tags.name||el.tags.ref||el.tags['railway:track_ref']||'';
+      for(let i=0;i<ids.length;i++)if(g[i])Rail.nodes.set(ids[i],{lat:g[i].lat,lon:g[i].lon});
+      for(let i=0;i<ids.length-1;i++){const a=ids[i],c=ids[i+1];if(!g[i]||!g[i+1])continue;const key=a<c?a+'-'+c:c+'-'+a;if(Rail.segKeys.has(key))continue;Rail.segKeys.add(key);const len=hav(g[i],g[i+1]);addEdge(a,c,len);addSeg({a,b:c,len,name,service:el.tags.service||''})}
+    }
+    Rail.loaded.push(b);Rail.gen++;
+  })();
+  try{await railLoading}finally{railLoading=null}
+}
+function snap(p,maxD=1500){ // nearest track point, using the grid index
+  let best=null;const seen=new Set();const cy=Math.floor(p.lat*GRID),cx=Math.floor(p.lon*GRID);const r=Math.min(4,Math.ceil(maxD/1800)+1);
+  for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const list=Rail.grid.get((cy+dy)+':'+(cx+dx));if(!list)continue;
+    for(const s of list){if(seen.has(s))continue;seen.add(s);const pr=projSeg(p,Rail.nodes.get(s.a),Rail.nodes.get(s.b));if(!best||pr.dist<best.dist)best={seg:s,a:s.a,b:s.b,len:s.len,t:pr.t,dist:pr.dist,lat:pr.lat,lon:pr.lon}}}
+  return best&&best.dist<=maxD?best:null}
+function dijkstra(s,maxD=90000){const dist=new Map(),prev=new Map(),side=new Map(),h=new Heap(),done=new Set();
+  const init=(n,d,sd)=>{if(d<(dist.get(n)??Infinity)){dist.set(n,d);prev.set(n,null);side.set(n,sd);h.push(d,n)}};init(s.a,s.t*s.len,0);init(s.b,(1-s.t)*s.len,1);
+  while(h.size){const [d,n]=h.pop();if(done.has(n))continue;done.add(n);if(d>maxD)break;for(const [m,w] of Rail.adj.get(n)||[]){const nd=d+w;if(nd<(dist.get(m)??Infinity)){dist.set(m,nd);prev.set(m,n);side.set(m,side.get(n));h.push(nd,m)}}}
+  return {dist,prev,side,src:s}}
+function distTo(D,s){if(s.seg===D.src.seg)return Math.abs(D.src.t-s.t)*s.len;return Math.min((D.dist.get(s.a)??Infinity)+s.t*s.len,(D.dist.get(s.b)??Infinity)+(1-s.t)*s.len)}
+// distance along track from D's source to snapped point s, and which way from the source it lies (0 = towards src.a)
+function distSide(D,s){if(s.seg===D.src.seg)return {d:Math.abs(D.src.t-s.t)*s.len,side:s.t<D.src.t?0:1};
+  const va=(D.dist.get(s.a)??Infinity)+s.t*s.len,vb=(D.dist.get(s.b)??Infinity)+(1-s.t)*s.len;return va<=vb?{d:va,side:D.side.get(s.a)}:{d:vb,side:D.side.get(s.b)}}
+// position of point r along the tracks reached in D: nearest run from D's source among tracks within 30 m of r
+function trackPos(r,D){let best=null;const cy=Math.floor(r.lat*GRID),cx=Math.floor(r.lon*GRID),seen=new Set();
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)for(const s of Rail.grid.get((cy+dy)+':'+(cx+dx))||[]){if(seen.has(s))continue;seen.add(s);if(!D.dist.has(s.a)&&!D.dist.has(s.b)&&s!==D.src.seg)continue;
+    const pr=projSeg(r,Rail.nodes.get(s.a),Rail.nodes.get(s.b));if(pr.dist>30)continue;const t=distSide(D,{seg:s,a:s.a,b:s.b,len:s.len,t:pr.t});if(isFinite(t.d)&&(!best||t.d<best.d))best=t}
+  if(best)return best;const s=refSnap(r);return s?distSide(D,s):null}
+function pathTo(D,s){ // coordinates from D.src point to s point along track
+  const S=D.src,start={lat:S.lat,lon:S.lon},end={lat:s.lat,lon:s.lon};
+  if(s.seg===S.seg)return [start,end];
+  const viaA=(D.dist.get(s.a)??Infinity)+s.t*s.len,viaB=(D.dist.get(s.b)??Infinity)+(1-s.t)*s.len;let n=viaA<=viaB?s.a:s.b;const chain=[];
+  while(n!=null){chain.push(Rail.nodes.get(n));n=D.prev.get(n)}
+  return [start,...chain.reverse(),end]}
+function walk(pts,d){for(let i=0;i<pts.length-1;i++){const L=hav(pts[i],pts[i+1]);if(d<=L){const t=L?d/L:0;return {lat:pts[i].lat+(pts[i+1].lat-pts[i].lat)*t,lon:pts[i].lon+(pts[i+1].lon-pts[i].lon)*t}}d-=L}return pts[pts.length-1]}
+const allRefs = () => [...refs,...Rail.osmRefs.values(),...Metro.refs.values()];
+const snapCache=new Map(),dijCache=new Map();
+function refSnap(r){const k=r.id+'@'+Rail.gen;if(!snapCache.has(k))snapCache.set(k,snap(r,400));return snapCache.get(k)}
+function refDij(r,maxD=90000){maxD=Math.min(250000,Math.ceil(maxD/5000)*5000);const k=r.id+'@'+Rail.gen+'@'+maxD;if(!dijCache.has(k)){const s=refSnap(r);dijCache.set(k,s?dijkstra(s,maxD):null)}return dijCache.get(k)}
+// Line families: every Adelaide Metro line measures km from Adelaide, so metro refs work together; ARTC km is its own family.
+const famOf=r=>r.fam||(Metro.linesLc.has(normLine(r.line))?'AMPRN':normLine(r.line));
+const sameLine=(a,b)=>(!a.line&&!a.fam)||(!b.line&&!b.fam)||famOf(a)===famOf(b);
+// which railway an OSM track belongs to, by name, near Adelaide: metro (broad gauge) or ARTC (standard gauge)
+const trackFam=name=>!Metro.ok||!name?'':/gawler|outer harbou?r|grange|belair line|seaford|flinders|tonsley|noarlunga|port dock|adelaide railway station|adelaide yard|dry creek depot/i.test(name)?'AMPRN':/standard gauge|artc|crystal brook|wolseley|melbourne|tarcoola|port pirie|trans.?australian|broken hill/i.test(name)?'ARTC':'';
+const onLine=(r,line)=>normLine(r.line)===normLine(line)||(r.also||[]).some(x=>normLine(x)===normLine(line));
+
+async function computeKm(p){
+  // load track near the point (plus any OSM km posts there)
+  await ensureRail(bboxOf([p],3000));
+  const sP=snap(p,1500);
+  if(!sP)return {error:'No railway within 1.5 km of this point.'};
+  // nearest refs, skipping ones within 120 m of a closer pick, so a station full of signals doesn't crowd out the next one along
+  // plus up to 5 of the railway P's track belongs to (metro or ARTC), as the two run side by side
+  const pFam0=trackFam(sP.seg.name),near=[];let nFam=0;
+  // country ARTC loops are 20–40 km apart, so look further out there
+  // (Nullarbor loops can be 100 km apart). A ref close to one already picked is skipped, with "close" growing with distance,
+  // so a far-off cluster of signals counts once and the next loop beyond it still gets in.
+  for(const x of allRefs().map(r=>({r,d:hav(p,r)})).filter(x=>x.d<(x.r.src==='artc'||x.r.src==='sats'?160000:40000)).sort((a,b)=>a.d-b.d)){const own=pFam0&&famOf(x.r).startsWith(pFam0);if(near.length>=9&&(!own||nFam>=5))continue;if(near.length>=14)break;
+    const close=Math.max(120,x.d*0.3);if(near.some(y=>hav(y.r,x.r)<close&&famOf(y.r)===famOf(x.r)&&(x.d>1000||Math.abs(y.r.km-x.r.km)<0.15)))continue;near.push(x);if(own)nFam++}
+  const base={line:sP.seg.name,off:sP.dist,track:{lat:sP.lat,lon:sP.lon}};
+  if(near.length<2)return {...base,error:near.length?'Only one km reference point nearby. Add one more on this line.':'No km reference points near here yet. Add two on this line in the Rail km tab.'};
+  await ensureRail(bboxOf([p,...near.map(x=>x.r)],1500));
+  const sP2=snap(p,1500);
+  const bad=sc=>sc<0.8||sc>1.25; // km should run about 1:1 with track distance; otherwise another branch or a typo
+  // metro and ARTC tracks run side by side: prefer refs of the same railway as the track P is on
+  const pFam=trackFam(sP2.seg.name);
+  // Search along track near P first (cheap); only if that finds no ref on each side, search out to the farthest candidate.
+  const ds=near.map(x=>x.d).sort((a,b)=>a-b),reachAll=ds[ds.length-1]*2.2+3000,reachNear=Math.min(reachAll,(ds[Math.min(3,ds.length-1)])*2.2+3000);
+  let best=null,cand=[];
+  for(const reach of reachNear<reachAll*0.8?[reachNear,reachAll]:[reachAll]){
+    const DP=dijkstra(sP2,reach);
+    // Each ref is measured along P's own track: it is projected onto whichever nearby track (within 30 m) gives the shortest
+    // run from P, so a signal beside the other road of a double line counts as level with the same spot on P's road.
+    // DP also says which way from P each ref lies (side 0 or 1), so "between" needs no path walking.
+    cand=near.map(({r,d})=>{const t=trackPos(r,DP);return t?{r,d,dP:t.d,side:t.side}:null}).filter(x=>x&&isFinite(x.dP)&&x.dP<3*x.d+1500).sort((a,b)=>a.dP-b.dP);
+    best=null;const take=e=>{if(pFam&&!famOf(e.A.r).startsWith(pFam)&&(e.A.r.fam||Metro.linesLc.has(normLine(e.A.r.line))))e.score+=2e9;if(!best||e.score<best.score)best=e};
+    for(let i=0;i<cand.length;i++)for(let j=i+1;j<cand.length;j++){const A=cand[i],B=cand[j];if(Math.abs(A.r.km-B.r.km)<1e-4||!sameLine(A.r,B.r))continue;
+      if(A.side!==B.side){const tot=A.dP+B.dP;if(tot<1)continue;const sc=Math.abs(B.r.km-A.r.km)/(tot/1000);
+        take({A,B,dAB:tot,between:true,km:A.r.km+(B.r.km-A.r.km)*A.dP/tot,score:tot+(bad(sc)?3e9:0)})}
+      else{const gap=B.dP-A.dP;if(gap<20)continue;let s=(A.r.km-B.r.km)/(gap/1000);const sc=Math.abs(s);s=Math.sign(s)*Math.min(1.1,Math.max(0.9,sc)); // A is the nearer
+        take({A,B,dAB:gap,between:false,km:A.r.km+s*A.dP/1000,score:1e9+A.dP+gap*0.1+(bad(sc)?3e9:0)})}}
+    if(best&&best.score<1e9)break; // a good pair either side of P
+  }
+  if(cand.length<2)return {...base,line:sP2.seg.name,error:'Reference points nearby are not connected to this track.'};
+  if(!best)return {...base,line:sP2.seg.name,error:'Need two reference points with different km on this line.'};
+  const {A,B,dAB,between,km}=best;const scale=(B.r.km-A.r.km)/(dAB/1000);
+  const warn=Math.abs(scale)<0.85||Math.abs(scale)>1.18?'Reference points disagree with track length. They may be on different lines or have a typo.':'';
+  return {...base,line:sP2.seg.name,off:sP2.dist,km,between,refA:A.r,refB:B.r,warn,fam:A.r.fam||''};
+}
+async function findKm(line,km,famF){ // famF: only use refs of this km system (e.g. one section of an ARTC signal list)
+  if(bundleP)await bundleP;
+  // pairs either side of the km, tightest first; on a named line use that line's refs, then the line's whole family
+  const pick=cands=>{const lo=cands.filter(r=>r.km<=km).sort((a,b)=>b.km-a.km).slice(0,25),hi=cands.filter(r=>r.km>=km).sort((a,b)=>a.km-b.km).slice(0,25);const out=[];
+    for(const A of lo)for(const B of hi){const span=B.km-A.km;if(span<=0||!sameLine(A,B))continue;const d=hav(A,B);if(d>(A.src==='artc'||A.src==='sats'?160000:60000)||d>span*1000*1.3+300)continue;out.push({A,B,span})}
+    return out.sort((a,b)=>a.span-b.span)};
+  // branch lines share track (and km) with their parent line below the junction: Grange with Outer Harbor before Woodville, Flinders with Seaford
+  const PARENT={grange:'Outer Harbor',flinders:'Seaford'};
+  const all=allRefs().filter(r=>!famF||r.fam===famF);let pairs=line?pick(all.filter(r=>onLine(r,line))):[];
+  if(!pairs.length&&line&&PARENT[normLine(line)])pairs=pick(all.filter(r=>onLine(r,PARENT[normLine(line)])));
+  if(!pairs.length&&!(line&&MAIN_LINES.some(l=>normLine(l)===normLine(line))))pairs=pick(line?all.filter(r=>sameLine(r,{line})):all);
+  if(!pairs.length)return {error:`No pair of reference points either side of km ${fmtKm(km)}${line?' on '+line:''}.`};
+  let best=null,DA,dAB,sB;
+  for(const pr of pairs.slice(0,6)){await ensureRail(bboxOf([pr.A,pr.B],1500));
+    const sA=refSnap(pr.A),sb=refSnap(pr.B);if(!sA||!sb)continue;const D=refDij(pr.A,pr.span*1000*1.5+3000);const d=distTo(D,sb);if(!isFinite(d))continue;
+    const sc=pr.span/(d/1000);if(sc<0.8||sc>1.25)continue; // track between them doesn't match their km (other branch)
+    best=pr;DA=D;dAB=d;sB=sb;break}
+  if(!best)return {error:`Reference points either side of km ${fmtKm(km)}${line?' on '+line:''} are not joined by mapped track that matches their km.`};
+  const pts=pathTo(DA,sB);const d=(km-best.A.km)/(best.B.km-best.A.km)*dAB;
+  return {pt:walk(pts,d),A:best.A,B:best.B,path:pts};
+}
+// Items with a km but no GPS (some signal-list rows, ARTC loops not found on the map, a few asset-map items):
+// put them on the track at their km, using the km points of their own line and km system.
+async function placeByKm(){if(!Metro.ok)return;let n=0,miss=[],nOff=0;
+  // signals whose GPS in the list is well off any track (a typo, like one out in the Gulf): place them by their km instead
+  for(const a of Metro.assets){if(a.lat==null||!a.placeAlt||a.lat<SA_BBOX.s||a.lon>141)continue;if(snap(a,500))continue;
+    const f=await findKm(a.placeAlt.line,a.km??a.kmArtc,a.placeAlt.fam);if(f.error)continue;
+    const off=hav(a,f.pt);a.lat=f.pt.lat;a.lon=f.pt.lon;a.placed=`The GPS in the source is ${(off/1000).toFixed(1)} km away from any track, so this is placed by its km (${fmtKm(a.km??a.kmArtc)}) instead. Position is approximate.`;nOff++}
+  if(nOff)drawAssets();
+  for(const a of Metro.assets){if(a.lat!=null||!a.placeLine)continue;const km=a.km??a.kmArtc;if(km==null)continue;
+    try{let f=await findKm(a.placeLine,km,a.fam);
+      // past Tarcoola the signal list has no GPS at all; ARTC's loop km on the same line uses the same km system
+      if(f.error&&/Trans Australia/.test(a.placeLine))f=await findKm('ARTC Coonamia–Kalgoorlie',km,'ARTC-TAR');
+      if(f.error){miss.push(`${ATYPE[a.t].n} ${a.name}`);continue}
+      a.lat=f.pt.lat;a.lon=f.pt.lon;a.placed=`No GPS in the source, so this is placed by its km (${fmtKm(km)}) between ${f.A.label||'km '+fmtKm(f.A.km)} and ${f.B.label||'km '+fmtKm(f.B.km)}. Position is approximate.`;n++}catch{miss.push(`${ATYPE[a.t].n} ${a.name}`)}}
+  Metro.placed={n,miss,nOff};if(n)drawAssets();
+  const unplaced=Metro.assets.filter(a=>a.lat==null);
+  $('#metroNote').insertAdjacentHTML('beforeend',`<br><br>Placed by km: ${n} with no GPS in the source, ${nOff} whose GPS was off the track.${unplaced.length?` Not on the map because there is no position, or no line to place them on: ${unplaced.map(a=>esc(`${ATYPE[a.t].n} ${a.name}`)).join(', ')}.`:''}`)}
+// the asset map's track section under a tapped point (line name, gauge, train control area, limits)
+function sectionAt(p){let best=null;for(const s of Metro.sections||[]){if(s.kind!=='line')continue;for(let i=1;i<s.g.length;i++){const d=projSeg(p,s.g[i-1],s.g[i]).dist;if(d<40&&(!best||d<best.d))best={s,d}}}return best?.s||null}
+function kmText(r){if(r.error)return esc(r.error)+(r.line?` <span class="note">(${esc(r.line)})</span>`:'');
+  const src=r.refA.src==='metro'||r.refA.src==='sats'||r.refA.src==='artc'?`${esc(r.refA.label)} (km ${fmtKm(r.refA.km)}) and ${esc(r.refB.label)} (km ${fmtKm(r.refB.km)})`:`refs ${fmtKm(r.refA.km)} and ${fmtKm(r.refB.km)}`;
+  const lineName=r.refA.src==='artc'||r.refA.src==='sats'?r.refA.line:r.line; // ARTC has several km systems: name the one this km belongs to
+  return `<b class="km">${r.fam.startsWith('ARTC')&&r.refA.src==='metro'?'ARTC ':''}km ${fmtKm(r.km)}</b>${lineName?' · '+esc(lineName):''}${r.off>30?` <span class="note">(${Math.round(r.off)} m from track)</span>`:''}<br><span class="note">${r.between?'Between':'Projected past'} ${src}${r.warn?'. '+esc(r.warn):''}</span>`}
+
+/* ================= km refs ui ================= */
+function renderRefs(){
+  const metroLines=Metro.ok?[...MAIN_LINES.filter(l=>[...Metro.refs.values()].some(r=>onLine(r,l))),...new Set([...Metro.refs.values()].filter(r=>r.src==='sats').map(r=>r.line))]:[];
+  const lines=[...new Set([...metroLines,...refs.map(r=>r.line).filter(Boolean)])];
+  $('#lineList').innerHTML=lines.map(l=>`<option value="${esc(l)}">`).join('');
+  const prevSel=$('#findLine').value;
+  $('#findLine').innerHTML=`<option value="">Any line</option>`+lines.map(l=>`<option ${l===prevSel?'selected':''}>${esc(l)}</option>`).join('');
+  $('#refCount').textContent=`Reference points (${refs.length})`;
+  const sorted=[...refs].sort((a,b)=>(a.line||'').localeCompare(b.line||'')||a.km-b.km);
+  $('#refList').innerHTML=sorted.length?sorted.map(r=>`<div class="item"><div class="sev rail"></div><div><div class="t km">km ${fmtKm(r.km)}</div><div class="d">${esc(r.line||'No line name')}${r.label?' · '+esc(r.label):''}</div></div><div class="r"><button class="btn small" data-zoom="${r.id}">Show</button><button class="btn small" data-del="${r.id}">Delete</button></div></div>`).join(''):`<p class="note" style="padding:10px 0">No reference points yet. Stand at a km board and tap <b>Use my location</b>, or tap the track on the map and choose <b>Add km ref</b>.</p>`;
+  refLayer.clearLayers();
+  for(const r of [...refs,...Rail.osmRefs.values()]){const ic=L.divIcon({className:'',html:`<div class="refmark">${fmtKm(r.km)}</div>`,iconSize:[0,0]});L.marker([r.lat,r.lon],{icon:ic,interactive:false}).addTo(refLayer)}
+}
+$('#refList').onclick=e=>{const z=e.target.dataset.zoom,d=e.target.dataset.del;if(z){const r=refs.find(x=>x.id===z);map.setView([r.lat,r.lon],16)}if(d){refs=refs.filter(x=>x.id!==d);store.set('refs',refs);snapCache.clear();dijCache.clear();renderRefs()}};
+let picking=false;
+$('#refPick').onclick=()=>{picking=true;toast('Tap the track where the km is known.');if(innerWidth<=760)$('#panel').classList.add('collapsed')};
+$('#refHere').onclick=async()=>{try{const p=await getPos();$('#refLat').value=p.lat.toFixed(6);$('#refLon').value=p.lon.toFixed(6);toast(`Location set (±${Math.round(p.acc)} m)`)}catch(e){toast(e.message)}};
+$('#refAdd').onclick=()=>{const km=parseFloat($('#refKm').value),lat=parseFloat($('#refLat').value),lon=parseFloat($('#refLon').value);
+  if(!isFinite(km))return toast('Enter the km value.');if(!isFinite(lat)||!isFinite(lon))return toast('Set the location: pick on the map or use your location.');
+  refs.push({id:uid(),line:$('#refLine').value.trim(),km,lat,lon,label:$('#refLabel').value.trim()});store.set('refs',refs);
+  $('#refKm').value='';$('#refLabel').value='';$('#refLat').value='';$('#refLon').value='';renderRefs();toast('Reference point saved')};
+function refsCsv(){return 'line,km,lat,lon,label\n'+refs.map(r=>[r.line,fmtKm(r.km),r.lat.toFixed(6),r.lon.toFixed(6),r.label].map(v=>/[",\n]/.test(v)?`"${String(v).replace(/"/g,'""')}"`:v).join(',')).join('\n')}
+function parseCsvLine(l){const out=[];let cur='',q=false;for(let i=0;i<l.length;i++){const c=l[i];if(q){if(c==='"'&&l[i+1]==='"'){cur+='"';i++}else if(c==='"')q=false;else cur+=c}else if(c==='"')q=true;else if(c===','||c==='\t'){out.push(cur);cur=''}else cur+=c}out.push(cur);return out.map(s=>s.trim())}
+$('#csvImport').onclick=()=>{let n=0,bad=0;for(const l of $('#csvIn').value.split(/\r?\n/)){if(!l.trim())continue;const [line,km,lat,lon,label]=parseCsvLine(l);const k=parseFloat(km),a=parseFloat(lat),o=parseFloat(lon);if(!isFinite(k)||!isFinite(a)||!isFinite(o)){if(!/^line/i.test(l))bad++;continue}refs.push({id:uid(),line:line||'',km:k,lat:a,lon:o,label:label||''});n++}
+  store.set('refs',refs);renderRefs();$('#csvIn').value='';toast(`Imported ${n} point${n===1?'':'s'}${bad?`, skipped ${bad} unreadable row${bad===1?'':'s'}`:''}`)};
+$('#csvCopy').onclick=async()=>{try{await navigator.clipboard.writeText(refsCsv());toast('CSV copied')}catch{$('#csvIn').value=refsCsv();$('#csvIn').select();toast('Select and copy the text box')}};
+$('#csvDown').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([refsCsv()],{type:'text/csv'}));a.download='corridor-km-refs.csv';a.click()};
+let findMarker=null;
+$('#findBtn').onclick=async()=>{const km=parseFloat($('#findKm').value);if(!isFinite(km))return toast('Enter a km to find.');$('#findOut').innerHTML='<p class="note">Measuring along the track…</p>';
+  try{const r=await findKm($('#findLine').value,km);if(r.error){$('#findOut').innerHTML=`<div class="banner">${esc(r.error)}</div>`;return}
+    findMarker&&tmpLayer.removeLayer(findMarker);findMarker=L.circleMarker([r.pt.lat,r.pt.lon],{radius:9,color:'#fff',weight:3,fillColor:'#d9530f',fillOpacity:1}).addTo(tmpLayer).bindTooltip('km '+fmtKm(km),{permanent:true,direction:'top',offset:[0,-8]});
+    map.setView([r.pt.lat,r.pt.lon],16);
+    $('#findOut').innerHTML=`<div class="banner"><b class="km">km ${fmtKm(km)}</b> is at <span class="km">${r.pt.lat.toFixed(6)}, ${r.pt.lon.toFixed(6)}</span><br><span class="note">Measured along track from refs ${fmtKm(r.A.km)} to ${fmtKm(r.B.km)}.</span><div class="btns" style="margin-top:8px"><button class="btn small primary" id="findGo">Route truck here</button><button class="btn small" id="findSave">Save as place</button></div></div>`;
+    $('#findGo').onclick=()=>{setEnd('to',r.pt,`Rail km ${fmtKm(km)}`);showTab('route')};
+    $('#findSave').onclick=()=>savePlace(r.pt,`Rail km ${fmtKm(km)}`);
+  }catch(e){$('#findOut').innerHTML=`<div class="banner">${esc(e.message)}</div>`}};
+
+/* ================= places ================= */
+async function savePlace(p,name){const pl={id:uid(),name:name||'Access point',lat:p.lat,lon:p.lon,km:null,line:'',note:''};places.push(pl);store.set('places',places);renderPlaces();showTab('places');toast('Place saved');
+  try{const r=await computeKm(p);if(!r.error){pl.km=r.km;pl.line=r.line||''}else pl.line=r.line||'';store.set('places',places);renderPlaces()}catch{}}
+function renderPlaces(){
+  $('#placeList').innerHTML=places.length?places.map(p=>`<div class="item" data-id="${p.id}"><div class="sev ok"></div><div style="min-width:0"><input type="text" id="pn-${p.id}" value="${esc(p.name)}" data-k="name" aria-label="Place name"><div class="d" style="margin-top:4px">${p.km!=null?`<span class="km">km ${fmtKm(p.km)}</span> · `:''}${esc(p.line||'')}${p.line?' · ':''}<span class="km">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</span></div><input type="text" id="pnote-${p.id}" value="${esc(p.note)}" data-k="note" placeholder="Note: gate code holder, ground, turn-around…" style="margin-top:6px"></div><div class="r"><button class="btn small primary" data-act="go">Go here</button><button class="btn small" data-act="show">Show</button><button class="btn small" data-act="del">Delete</button></div></div>`).join(''):`<p class="note" style="padding:10px 0">No places saved yet.</p>`;
+  placeLayer.clearLayers();for(const p of places)L.circleMarker([p.lat,p.lon],{radius:7,color:'#fff',weight:2,fillColor:'#2f7d4f',fillOpacity:1}).bindTooltip(esc(p.name)).addTo(placeLayer);
+}
+$('#placeList').addEventListener('change',e=>{const it=e.target.closest('.item');const p=places.find(x=>x.id===it.dataset.id);p[e.target.dataset.k]=e.target.value;store.set('places',places);placeLayer.clearLayers();renderPlaces()});
+$('#placeList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const p=places.find(x=>x.id===b.closest('.item').dataset.id);
+  if(b.dataset.act==='go'){setEnd('to',p,p.name);showTab('route')}if(b.dataset.act==='show')map.setView([p.lat,p.lon],16);if(b.dataset.act==='del'){places=places.filter(x=>x!==p);store.set('places',places);renderPlaces()}});
+$('#placesExport').onclick=()=>{$('#placesJson').value=JSON.stringify({places,refs,vehicles},null,1)};
+$('#placesImport').onclick=()=>{try{const j=JSON.parse($('#placesJson').value);if(j.places)places=j.places;if(j.refs)refs=j.refs;if(j.vehicles)vehicles=j.vehicles;store.set('places',places);store.set('refs',refs);store.set('vehicles',vehicles);renderPlaces();renderRefs();renderVehicles();toast('Backup imported')}catch{toast('That text is not a Corridor backup.')}};
+
+/* ================= map click popup ================= */
+map.on('click',e=>{if(navState)return;const p={lat:e.latlng.lat,lon:e.latlng.lng};
+  if(picking){picking=false;$('#refLat').value=p.lat.toFixed(6);$('#refLon').value=p.lon.toFixed(6);showTab('rail');$('#refKm').focus();toast('Location set. Enter the km and save.');return}
+  const html=`<div class="pp"><div class="coord">${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}</div><div class="kmline" id="ppKm">Working out rail km…</div><div class="btns"><button class="btn small" data-a="from">Start here</button><button class="btn small" data-a="to">Go here</button><button class="btn small" data-a="ref">Add km ref</button><button class="btn small" data-a="place">Save place</button></div></div>`;
+  const pop=L.popup({maxWidth:300}).setLatLng(e.latlng).setContent(html).openOn(map);
+  const el=pop.getElement();el.querySelector('.btns').onclick=ev=>{const a=ev.target.dataset.a;if(!a)return;map.closePopup();
+    if(a==='from')setEnd('from',p);if(a==='to')setEnd('to',p);
+    if(a==='ref'){$('#refLat').value=p.lat.toFixed(6);$('#refLon').value=p.lon.toFixed(6);showTab('rail');$('#refKm').focus()}
+    if(a==='place')savePlace(p)};
+  computeKm(p).then(r=>{const k=el.querySelector('#ppKm');if(!k)return;const s=sectionAt(p);
+    k.innerHTML=kmText(r)+(s?`<div class="note" style="margin-top:4px">${esc(s.name)}${s.gauge?' · '+esc(s.gauge)+' gauge':''}${s.ctl?' · '+esc(s.ctl):''}${s.desc&&s.desc!==s.name?'<br>'+esc(s.desc):''}</div>`:'')}).catch(err=>{const k=el.querySelector('#ppKm');if(k)k.textContent=err.message});
+});
+
+/* ================= routing ================= */
+let route=null; // {shape,cum,maneuvers,length,time,hazards,dest}
+async function fetchRoute(from,to){
+  const v=curVeh();
+  const body={locations:[{lat:from.lat,lon:from.lon},{lat:to.lat,lon:to.lon}],costing:'truck',
+    costing_options:{truck:{height:v.height,width:v.width,length:v.length,weight:v.weight,axle_load:v.axle,hazmat:!!v.hazmat}},
+    directions_options:{units:'kilometers',language:'en-US'}};
+  let r,j;
+  try{r=await fetch(VALHALLA+'?json='+encodeURIComponent(JSON.stringify(body)));j=await r.json()}catch{throw new Error('Could not reach the routing server. Check your connection and try again.')}
+  if(!r.ok||!j.trip)throw new Error(j&&j.error?`No truck route found: ${j.error}. Try moving the start or end onto a road.`:'No truck route found.');
+  const leg=j.trip.legs[0],shape=decode6(leg.shape),cum=[0];for(let i=1;i<shape.length;i++)cum.push(cum[i-1]+hav(shape[i-1],shape[i]));
+  return {shape,cum,maneuvers:leg.maneuvers,length:j.trip.summary.length*1000,time:j.trip.summary.time,hazards:[],dest:to,veh:v};
+}
+async function planRoute(){
+  if(PHONE){$('#routeOut').hidden=true;toast('Truck routing needs the full Corridor app. This phone view covers rail km and signalling.',4500);return}
+  const btn=$('#goBtn');btn.disabled=true;btn.textContent='Planning…';
+  try{
+    route=await fetchRoute(ends.from,ends.to);drawRoute();
+    $('#routeHint').hidden=true;$('#routeOut').hidden=false;
+    $('#sDist').textContent=fmtDist(route.length);$('#sTime').textContent=fmtTime(route.time);$('#sHaz').textContent='…';
+    $('#hazList').innerHTML='<p class="note" style="padding:10px 0">Checking level crossings, rail overbridges and height limits…</p>';
+    map.fitBounds(L.latLngBounds(route.shape.map(p=>[p.lat,p.lon])),{padding:[40,40]});
+    shareLinks();
+    findHazards(route).then(()=>renderHazards()).catch(e=>{$('#hazList').innerHTML=`<p class="note" style="padding:10px 0">${esc(e.message)}</p>`;$('#sHaz').textContent='?'});
+    $('#destKm').innerHTML='Destination rail km: working it out…';
+    computeKm(route.dest).then(r=>{route.destKm=r;$('#destKm').innerHTML='Destination: '+kmText(r)}).catch(e=>$('#destKm').textContent=e.message);
+  }catch(e){toast(e.message,4500)}finally{btn.disabled=false;btn.textContent='Plan truck route'}
+}
+function drawRoute(){routeLayer.clearLayers();const ll=route.shape.map(p=>[p.lat,p.lon]);L.polyline(ll,{color:'#ffffff',weight:9,opacity:.9}).addTo(routeLayer);L.polyline(ll,{color:'#d9530f',weight:5}).addTo(routeLayer)}
+function nearestOnRoute(p,i0=0,i1=route.shape.length-1){let best={d:Infinity,i:0,t:0};const S=route.shape;for(let i=Math.max(0,i0);i<Math.min(i1,S.length-1);i++){const pr=projSeg(p,S[i],S[i+1]);if(pr.dist<best.d)best={d:pr.dist,i,t:pr.t,lat:pr.lat,lon:pr.lon}}best.along=route.cum[best.i]+best.t*(route.cum[best.i+1]-route.cum[best.i]||0);return best}
+function parseHeight(v){if(!v)return null;v=String(v).trim();let m=v.match(/^(\d+(?:\.\d+)?)\s*(m)?$/);if(m)return +m[1];m=v.match(/^(\d+)'\s*(\d+)?"?$/);if(m)return (+m[1]*12+(+m[2]||0))*0.0254;return null}
+function parseWeight(v){if(!v)return null;const m=String(v).match(/^(\d+(?:\.\d+)?)\s*(t)?$/);return m?+m[1]:null}
+async function hazardElements(rt){
+  if(bundleP)await bundleP;
+  const bb=bboxOf(rt.shape,60);
+  const inSA=bb.s>=SA_BBOX.s&&bb.n<=SA_BBOX.n&&bb.w>=SA_BBOX.w&&bb.e<=SA_BBOX.e;
+  if(Bundle.ok&&inSA){ // all local
+    const inB=p=>p.lat>=bb.s&&p.lat<=bb.n&&p.lon>=bb.w&&p.lon<=bb.e;const anyIn=g=>g.some(inB);
+    return [
+      ...Bundle.lx.filter(inB).map(x=>({type:'node',lat:x.lat,lon:x.lon,tags:{railway:'level_crossing',_ctl:x.ctl,name:x.name}})),
+      ...Bundle.bridges.filter(x=>anyIn(x.g)).map(x=>({type:'way',tags:{railway:'rail',bridge:'yes',name:x.name},geometry:x.g})),
+      ...Bundle.limits.filter(x=>anyIn(x.g)).map(x=>({type:'way',tags:{maxheight:x.mh,maxweight:x.mw,name:x.name},geometry:x.g})),
+    ];
+  }
+  const simp=simplify(rt.shape,8);const chunks=[];for(let i=0;i<simp.length;i+=200)chunks.push(simp.slice(Math.max(0,i-1),i+200));
+  const parts=chunks.map(c=>{const ll=c.map(p=>`${p.lat.toFixed(6)},${p.lon.toFixed(6)}`).join(',');return `node["railway"="level_crossing"](around:22,${ll});way["highway"]["maxheight"](around:15,${ll});way["highway"]["maxweight"](around:15,${ll});way["railway"]["bridge"](around:30,${ll});`}).join('');
+  return (await overpass(`[out:json][timeout:90];(${parts});out tags geom;`,60000)).elements;
+}
+async function findHazards(rt){
+  const els=await hazardElements(rt);
+  const v=rt.veh,H=[];const nearAny=(p,tol)=>{const n=nearestOnRoute(p);return n.d<=tol?n:null};
+  for(const el of els){const t=el.tags||{};
+    if(el.type==='node'){const n=nearAny(el,25);if(!n)continue;const ctl=t._ctl!=null?t._ctl:[t['crossing:barrier']&&t['crossing:barrier']!=='no'?'boom gates':'',t['crossing:light']==='yes'?'lights':'',t['crossing:bell']==='yes'?'bells':''].filter(Boolean).join(', ');
+      H.push({kind:'lx',sev:'rail',lat:el.lat,lon:el.lon,along:n.along,title:lxName(el)||'Level crossing',detail:(ctl?ctl[0].toUpperCase()+ctl.slice(1):'Controls not mapped')+(t.name?' · '+t.name:'')});continue}
+    const g=el.geometry;if(!g)continue;
+    if(t.railway&&t.bridge){ // rail bridge: does the route pass under it?
+      let hit=null;for(let k=0;k<g.length-1&&!hit;k++){if(!g[k]||!g[k+1])continue;const lo=nearestOnRoute(g[k]);const s0=Math.max(0,lo.i-60),s1=Math.min(rt.shape.length-1,lo.i+60);for(let i=s0;i<s1;i++){const tt=segIntersect(rt.shape[i],rt.shape[i+1],g[k],g[k+1]);if(tt!=null){hit={i,along:rt.cum[i]+tt*(rt.cum[i+1]-rt.cum[i]),lat:rt.shape[i].lat,lon:rt.shape[i].lon};break}}}
+      if(hit)H.push({kind:'bridge',sev:'warn',lat:hit.lat,lon:hit.lon,along:hit.along,title:'Rail overbridge',detail:`Road passes under ${t.name||'a rail line'}. Check clearance`});continue}
+    // road limits: way must run along the route (2+ nodes close by)
+    // sample the limited road every ~8 m and measure how much of it the route actually drives along
+    let close=null,onLen=0,wayLen=0;
+    for(let k=0;k<g.length-1;k++){if(!g[k]||!g[k+1])continue;const L=hav(g[k],g[k+1]);wayLen+=L;if(L<0.5)continue;const steps=Math.max(1,Math.ceil(L/8));const wb=bearing(g[k],g[k+1]);
+      for(let s=0;s<steps;s++){const f=(s+.5)/steps;const q={lat:g[k].lat+(g[k+1].lat-g[k].lat)*f,lon:g[k].lon+(g[k+1].lon-g[k].lon)*f};const n=nearAny(q,10);if(!n)continue;
+        const rb=bearing(rt.shape[n.i],rt.shape[Math.min(n.i+1,rt.shape.length-1)]);const diff=Math.abs(((wb-rb)%180+180)%180);if(diff>30&&diff<150)continue; // crosses the route, doesn't run along it
+        onLen+=L/steps;close=close||n}}
+    if(!close||onLen<Math.min(40,wayLen*0.6))continue;
+    const mh=parseHeight(t.maxheight);if(mh&&mh<6){H.push({kind:'height',val:mh,sev:mh<v.height?'bad':mh<v.height+0.3?'warn':'ok',lat:close.lat,lon:close.lon,along:close.along,title:`Height limit ${mh.toFixed(1)} m`,detail:(t.name||'')+(mh<v.height?` · TOO LOW for ${v.height} m`:` · ${(mh-v.height).toFixed(2)} m to spare`)})}
+    const mw=parseWeight(t.maxweight);if(mw){H.push({kind:'weight',val:mw,sev:mw<v.weight?'bad':'ok',lat:close.lat,lon:close.lon,along:close.along,title:`Load limit ${mw} t`,detail:(t.name||'')+(mw<v.weight?` · OVER by ${(v.weight-mw).toFixed(1)} t`:'')})}
+  }
+  // attach clearances to overbridges, de-duplicate
+  for(const h of H)if(h.kind==='bridge'){const c=H.find(x=>x.kind==='height'&&Math.abs(x.along-h.along)<80);if(c){h.detail=`Road passes under rail · signed ${c.val.toFixed(1)} m`;h.sev=c.sev==='bad'?'bad':c.sev}}
+  H.sort((a,b)=>a.along-b.along);const out=[];for(const h of H){if(out.some(o=>o.kind===h.kind&&Math.abs(o.along-h.along)<(h.kind==='lx'?70:40)))continue;out.push(h)}
+  rt.hazards=out;
+}
+function renderHazards(){
+  const H=route.hazards;$('#sHaz').textContent=H.filter(h=>h.sev!=='ok').length;
+  $('#hazList').innerHTML=H.length?H.map((h,i)=>`<div class="item"><div class="sev ${h.sev}"></div><div><div class="t">${esc(h.title)}</div><div class="d">${esc(h.detail)}</div><div class="d km" data-hk="${i}"></div></div><div class="r"><span class="km">${fmtDist(h.along)}</span><button class="btn small" data-hz="${i}">Show</button></div></div>`).join(''):'<p class="note" style="padding:10px 0">No level crossings, rail overbridges or mapped limits found on this route.</p>';
+  hazLayer.clearLayers();const col={bad:'#c22a2a',warn:'#e0a100',rail:'#d9530f',ok:'#2f7d4f'};
+  H.forEach(h=>L.circleMarker([h.lat,h.lon],{radius:7,color:'#fff',weight:2,fillColor:col[h.sev]||'#2c6aa0',fillOpacity:1}).bindTooltip(esc(h.title)).addTo(hazLayer));
+  $('#hazList').onclick=e=>{const i=e.target.dataset.hz;if(i!=null){const h=H[+i];map.setView([h.lat,h.lon],17);if(innerWidth<=760)$('#panel').classList.add('collapsed')}};
+  // rail km for level crossings (fills in as it's worked out)
+  (async()=>{for(let i=0;i<H.length;i++){if(H[i].kind!=='lx'&&H[i].kind!=='bridge')continue;try{const r=await computeKm(H[i]);const el=document.querySelector(`[data-hk="${i}"]`);if(el&&!r.error){H[i].km=r.km;el.textContent=`Rail km ${fmtKm(r.km)}${r.line?' · '+r.line:''}`}}catch{break}}})();
+}
+function shareLinks(){
+  const S=route.shape,n=8,wps=[];for(let k=1;k<=n;k++){const target=route.length*k/(n+1);let i=route.cum.findIndex(c=>c>=target);if(i<0)i=S.length-1;wps.push(`${S[i].lat.toFixed(5)},${S[i].lon.toFixed(5)}`)}
+  const o=S[0],d=S[S.length-1];
+  route.gmaps=`https://www.google.com/maps/dir/?api=1&origin=${o.lat.toFixed(5)},${o.lon.toFixed(5)}&destination=${d.lat.toFixed(5)},${d.lon.toFixed(5)}&waypoints=${encodeURIComponent(wps.join('|'))}&travelmode=driving`;
+  const v=route.veh,msg=`Truck route for ${v.name} (${v.height} m high, ${v.weight} t): ${fmtDist(route.length)}, about ${fmtTime(route.time)}.\nTo: ${ends.to?.label||'site'}\nFollow this exact route in Google Maps (the stops keep you on it):\n${route.gmaps}`;
+  $('#waBtn').href='https://wa.me/?text='+encodeURIComponent(msg);
+}
+$('#gmapsBtn').onclick=async()=>{try{await navigator.clipboard.writeText(route.gmaps);toast('Google Maps link copied')}catch{prompt('Copy this link',route.gmaps)}};
+
+/* ================= navigation ================= */
+let navState=null;
+const ARROWS={straight:0,slightR:40,right:90,sharpR:135,uturn:180,sharpL:-135,left:-90,slightL:-40};
+function manKind(t){return ({8:'straight',22:'straight',17:'straight',25:'straight',9:'slightR',23:'slightR',18:'slightR',20:'slightR',10:'right',11:'sharpR',12:'uturn',13:'uturn',14:'sharpL',15:'left',16:'slightL',24:'slightL',19:'slightL',21:'slightL',26:'round',27:'round',4:'dest',5:'dest',6:'dest'})[t]||'straight'}
+function drawArrow(type){const k=manKind(type);const svg=$('#navArrow');
+  if(k==='dest'){svg.innerHTML='<circle cx="30" cy="24" r="12" fill="none" stroke="#ff8a4c" stroke-width="5"/><path d="M30 36v18" stroke="#ff8a4c" stroke-width="5" stroke-linecap="round"/>';return}
+  if(k==='round'){svg.innerHTML='<circle cx="30" cy="26" r="11" fill="none" stroke="#fff" stroke-width="5"/><path d="M30 37v18" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M41 26l-8-8M41 26l8-8" stroke="#ff8a4c" stroke-width="5" stroke-linecap="round"/>';return}
+  const a=ARROWS[k]??0;svg.innerHTML=`<g transform="rotate(${a} 30 34)"><path d="M30 54V14" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path d="M17 26L30 12L43 26" fill="none" stroke="#ff8a4c" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>`}
+let voiceOn=true;
+function say(t){if(!voiceOn||!('speechSynthesis' in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);const vs=speechSynthesis.getVoices();u.voice=vs.find(v=>v.lang==='en-AU')||vs.find(v=>v.lang.startsWith('en'))||null;u.rate=1;speechSynthesis.speak(u)}catch{}}
+const truckIcon=h=>L.divIcon({className:'',html:`<svg class="truck" viewBox="0 0 34 34" style="transform:rotate(${h}deg)"><circle cx="17" cy="17" r="15" fill="#1c2226" stroke="#fff" stroke-width="2.5"/><path d="M17 6L25 25L17 20L9 25Z" fill="#ff8a4c"/></svg>`,iconSize:[34,34],iconAnchor:[17,17]});
+async function startNav(sim){
+  if(!route)return;
+  navState={sim,idx:0,off:0,announced:new Set(),hazSaid:new Set(),lastKmAt:0,lastKmPos:null,marker:null,watch:null,timer:null,simAlong:0,simMult:4,rerouting:false,wake:null};
+  $('#nav').hidden=false;$('#panel').hidden=true;document.querySelector('.mapbtns').hidden=true;$('#simCtl').hidden=!sim;setTimeout(()=>map.invalidateSize(),50);
+  try{navState.wake=await navigator.wakeLock?.request('screen')}catch{}
+  const m0=route.maneuvers[0];drawArrow(m0.type);$('#navInstr').textContent=m0.instruction;say(m0.verbal_pre_transition_instruction||m0.instruction);
+  map.setView([route.shape[0].lat,route.shape[0].lon],17);
+  if(sim){navState.timer=setInterval(simStep,250)}
+  else{if(!navigator.geolocation){toast('This browser cannot share location. Using preview mode.');return startNav(true)}
+    navState.watch=navigator.geolocation.watchPosition(p=>onFix({lat:p.coords.latitude,lon:p.coords.longitude,heading:p.coords.heading,speed:p.coords.speed,acc:p.coords.accuracy}),e=>{toast(e.code===1?'Location is blocked. Allow location for this page, or use Preview drive.':'Waiting for GPS…',4000)},{enableHighAccuracy:true,maximumAge:1000,timeout:20000})}
+}
+function stopNav(){if(!navState)return;clearInterval(navState.timer);navState.watch!=null&&navigator.geolocation.clearWatch(navState.watch);navState.marker&&map.removeLayer(navState.marker);try{navState.wake?.release()}catch{}try{speechSynthesis.cancel()}catch{}
+  navState=null;$('#nav').hidden=true;$('#panel').hidden=false;document.querySelector('.mapbtns').hidden=false;setTimeout(()=>map.invalidateSize(),50)}
+$('#navBtn').onclick=()=>startNav(false);$('#simBtn').onclick=()=>startNav(true);$('#navStop').onclick=stopNav;
+$('#navMute').onclick=()=>{voiceOn=!voiceOn;$('#navMute').textContent=voiceOn?'Mute voice':'Voice off';if(!voiceOn)try{speechSynthesis.cancel()}catch{}};
+$('#simCtl').onclick=e=>{const m=e.target.dataset.sim;if(m&&navState)navState.simMult=+m};
+function simStep(){const st=navState;if(!st)return;
+  // speed from the maneuver we're in
+  const i=Math.max(0,route.cum.findIndex(c=>c>st.simAlong)-1);const man=[...route.maneuvers].reverse().find(m=>m.begin_shape_index<=i)||route.maneuvers[0];const v=man.time>0?man.length*1000/man.time:14;
+  st.simAlong=Math.min(route.length,st.simAlong+v*0.25*st.simMult);
+  const j=Math.max(0,route.cum.findIndex(c=>c>=st.simAlong)-1);const a=route.shape[j],b=route.shape[Math.min(j+1,route.shape.length-1)];const seg=route.cum[j+1]-route.cum[j]||1;const t=(st.simAlong-route.cum[j])/seg;
+  onFix({lat:a.lat+(b.lat-a.lat)*t,lon:a.lon+(b.lon-a.lon)*t,heading:bearing(a,b),speed:v,acc:5})}
+async function onFix(p){const st=navState;if(!st||!route)return;
+  const n=nearestOnRoute(p,st.idx-30,st.idx+600);
+  const heading=p.heading!=null&&!isNaN(p.heading)?p.heading:bearing(route.shape[n.i],route.shape[Math.min(n.i+1,route.shape.length-1)]);
+  if(!st.marker)st.marker=L.marker([p.lat,p.lon],{icon:truckIcon(heading),interactive:false,zIndexOffset:1000}).addTo(map);else{st.marker.setLatLng([p.lat,p.lon]);st.marker.setIcon(truckIcon(heading))}
+  map.panTo([p.lat,p.lon],{animate:!st.sim});
+  // off route?
+  if(n.d>Math.max(60,(p.acc||0)*1.5)){st.off++;if(st.off>=3&&!st.rerouting&&!st.sim){st.rerouting=true;$('#navInstr').textContent='Off route. Finding a new truck route…';say('Off route. Recalculating.');
+      try{route=await fetchRoute(p,route.dest);route.hazards=[];drawRoute();findHazards(route).then(()=>renderHazards()).catch(()=>{});Object.assign(st,{idx:0,off:0,announced:new Set()})}catch(e){toast(e.message)}st.rerouting=false}return}
+  st.off=0;st.idx=n.i;const along=n.along;
+  // next maneuver
+  const ms=route.maneuvers;let k=ms.findIndex(m=>route.cum[m.begin_shape_index]>along+5);if(k<0)k=ms.length-1;const m=ms[k];const dTo=Math.max(0,route.cum[m.begin_shape_index]-along);
+  drawArrow(m.type);$('#navDist').textContent=fmtDist(dTo);$('#navInstr').textContent=m.instruction;$('#navThen').textContent=ms[k+1]?'Then: '+ms[k+1].instruction:'';
+  const far=Math.max(400,(p.speed||15)*25);
+  if(dTo<far&&dTo>150&&!st.announced.has(k+'f')&&m.verbal_transition_alert_instruction){st.announced.add(k+'f');say(`In ${fmtDist(dTo).replace('km','kilometres').replace(' m',' metres')}, ${m.verbal_transition_alert_instruction}`)}
+  if(dTo<=Math.max(70,(p.speed||10)*6)&&!st.announced.has(k+'n')){st.announced.add(k+'n');say(m.verbal_pre_transition_instruction||m.instruction)}
+  // hazards ahead
+  const h=route.hazards.find(x=>x.along>along&&x.along-along<500&&x.sev!=='ok');const al=$('#navAlert');
+  if(h){const dd=h.along-along;al.hidden=false;al.className='nav-alert'+(h.sev==='bad'?' bad':'');al.textContent=`${h.title} in ${fmtDist(dd)}${h.km!=null?` · rail km ${fmtKm(h.km)}`:''}`;
+    const key=h.along.toFixed(0);if(!st.hazSaid.has(key)&&dd<400){st.hazSaid.add(key);say(`${h.title.replace(/(\d)\.(\d) m/,'$1 point $2 metres')} ahead in ${Math.round(dd/10)*10} metres.`)}}
+  else al.hidden=true;
+  // remaining
+  const rem=route.length-along,remT=route.time*(rem/route.length);$('#navRemain').textContent=fmtDist(rem);const eta=new Date(Date.now()+remT*1000);$('#navEta').textContent=`${fmtTime(remT)} · arrive ${eta.toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'})}`;
+  if(rem<30&&!st.announced.has('arr')){st.announced.add('arr');say('You have arrived.');$('#navInstr').textContent='Arrived';$('#navDist').textContent='';drawArrow(4);if(st.sim)clearInterval(st.timer)}
+  // rail km while near the track (throttled)
+  const now=Date.now();if(now-st.lastKmAt>(st.sim?2500:8000)&&(!st.lastKmPos||hav(st.lastKmPos,p)>60)){st.lastKmAt=now;st.lastKmPos=p;
+    computeKm(p).then(r=>{if(!navState)return;$('#navKm').textContent=r.error?(r.off!=null&&r.off<300?'Rail km: add refs':'Rail km –'):(r.off<400?`Rail km ${fmtKm(r.km)}`:'Rail km –')}).catch(()=>{})}
+}
+
+/* ================= boot ================= */
+bundleP=Promise.all([loadBundle(),loadMetro()]);bundleP.then(()=>placeByKm());
+renderVehicles();renderRefs();renderPlaces();
+try{const t=localStorage.getItem('corridor.tab');if(t)showTab(t)}catch{}
+if('speechSynthesis' in window)speechSynthesis.getVoices();
+</script>
+</body>
+</html>
