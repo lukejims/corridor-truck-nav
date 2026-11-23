@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Corridor private icon: the same track and km board, at night, with a padlock badge -->
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#26313a"/>
+      <stop offset="1" stop-color="#11161a"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#night)"/>
+  <!-- ballast wedge -->
+  <path d="M226 150 L286 150 L430 512 L82 512 Z" fill="#0a0d10" opacity=".7"/>
+  <!-- sleepers in safety orange -->
+  <g fill="#f0742e">
+    <rect x="118" y="452" width="276" height="22" rx="4"/>
+    <rect x="143" y="390" width="226" height="18" rx="3.5"/>
+    <rect x="164" y="338" width="184" height="15" rx="3"/>
+    <rect x="182" y="294" width="148" height="12" rx="2.5"/>
+    <rect x="197" y="257" width="118" height="10" rx="2"/>
+    <rect x="209" y="226" width="94" height="8" rx="2"/>
+    <rect x="219" y="200" width="74" height="6" rx="1.5"/>
+    <rect x="227" y="178" width="58" height="5" rx="1.5"/>
+  </g>
+  <!-- rails -->
+  <path d="M166 512 L240 150" stroke="#ffffff" stroke-width="20" stroke-linecap="round"/>
+  <path d="M346 512 L272 150" stroke="#ffffff" stroke-width="20" stroke-linecap="round"/>
+  <!-- km board on a post -->
+  <rect x="402" y="214" width="12" height="150" rx="3" fill="#e8ecec"/>
+  <rect x="352" y="120" width="112" height="104" rx="12" fill="#ffffff" stroke="#e8ecec" stroke-width="8"/>
+  <text x="408" y="164" text-anchor="middle" font-family="Barlow Condensed, Arial Narrow, Arial, sans-serif" font-weight="700" font-size="34" fill="#1c2226" letter-spacing="1">KM</text>
+  <text x="408" y="206" text-anchor="middle" font-family="Barlow Condensed, Arial Narrow, Arial, sans-serif" font-weight="700" font-size="40" fill="#d9530f">12.5</text>
+  <!-- padlock badge -->
+  <circle cx="104" cy="112" r="64" fill="#d9530f"/>
+  <path d="M82 104 V86 a22 22 0 0 1 44 0 V104" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+  <rect x="70" y="100" width="68" height="52" rx="9" fill="#ffffff"/>
+  <circle cx="104" cy="122" r="7" fill="#d9530f"/>
+  <rect x="100.5" y="124" width="7" height="15" rx="3" fill="#d9530f"/>
+</svg>

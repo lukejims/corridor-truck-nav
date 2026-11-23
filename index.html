@@ -366,7 +366,9 @@ const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Wo
 const railTiles = L.tileLayer('https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png',{maxZoom:19,subdomains:'abc',opacity:.75,attribution:'Rail © OpenRailwayMap'});
 if(!PHONE){street.addTo(map);railTiles.addTo(map);map.attributionControl.addAttribution('Truck routing: Valhalla / FOSSGIS')}
 else{map.attributionControl.addAttribution('Track © OpenStreetMap contributors');['#layerBtn','#railBtn','#locBtn','#myLoc','#csvDown'].forEach(s=>{const e=$(s);if(e)e.hidden=true});
-  $('#phoneNote').hidden=false;document.documentElement.classList.add('phone')}
+  $('#phoneNote').hidden=false;document.documentElement.classList.add('phone');
+  // the private phone view carries the link that unlocks the full app (routing, street map, GPS) with the private data
+  if(window.CORRIDOR_FULL_APP)$('#phoneNote').insertAdjacentHTML('beforeend',`<div class="btns" style="margin-top:8px"><a class="btn primary" href="${esc(window.CORRIDOR_FULL_APP)}" target="_blank" rel="noopener">Open the full app</a></div><div class="note" style="margin-top:6px">Opens Corridor with truck routing, street map and GPS, plus all of this data, and remembers it on your phone. Then add it to your home screen: it gets the dark padlock icon. Keep the link to yourself.</div>`)}
 // rail network drawn as lines (phone viewer): metro broad gauge, ARTC/standard gauge, sidings fainter
 const railVec=L.layerGroup().addTo(map),railCanvas=L.canvas({padding:.4});
 function drawRailVector(rail){railVec.clearLayers();
@@ -476,12 +478,34 @@ const normLine=s=>String(s||'').trim().toLowerCase();
 const canonLine=s=>/^gawler central$/i.test(String(s).trim())?'Gawler':String(s||'').trim();
 const assetRenderer=L.canvas({padding:.3});
 const assetLayer=L.layerGroup(),loopLayer=L.layerGroup(),assetLabels=L.layerGroup();let assetsOn=store.get('assets',true); // loops show from far out, everything else close in
+/* Private data on the public site: it is there only as data/private.bin, encrypted with AES-256-GCM. The key arrives in the
+   private link (#k=…), is kept on this device, and is taken off the address bar so it isn't copied on by accident.
+   Without the key the site runs on OpenStreetMap data alone. The laptop copy reads the plain files instead. */
+let PRIVATE=null;
+const unlockP=(async()=>{try{
+  let k=(location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/)||[])[1];
+  if(k){try{localStorage.setItem('corridor.key',k)}catch{}history.replaceState(null,'',location.pathname+location.search)}
+  else{try{k=localStorage.getItem('corridor.key')}catch{}}
+  if(!k||!crypto.subtle)return;
+  const r=await fetch('data/private.bin').catch(()=>null);if(!r||!r.ok)return;
+  const buf=new Uint8Array(await r.arrayBuffer());
+  const raw=Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
+  const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+  PRIVATE=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.slice(0,12)},key,buf.slice(12))));
+}catch(e){console.warn('Private data stays locked:',e.message)}})();
+async function dataFile(name){await unlockP;if(PRIVATE&&PRIVATE[name])return PRIVATE[name];const r=await fetch('data/'+name).catch(()=>null);return r&&r.ok?await r.json().catch(()=>null):null}
+// the private version wears the dark padlock icon, so it can't be mixed up with the public one on a home screen
+function usePrivateIcon(){if(PHONE)return;const set=(sel,attr,v)=>{const e=document.querySelector(sel);if(e)e.setAttribute(attr,v)};
+  set('link[rel="icon"][type="image/svg+xml"]','href','icons/private/icon.svg');set('link[rel="icon"][type="image/png"]','href','icons/private/favicon-64.png');
+  set('link[rel="apple-touch-icon"]','href','icons/private/apple-touch-icon.png');set('link[rel="manifest"]','href','manifest-private.webmanifest');
+  set('meta[name="theme-color"]','content','#1c2226');set('meta[name="apple-mobile-web-app-title"]','content','Corridor Pvt');document.title='Corridor (private)';
+  const mk=document.querySelector('.brand .mark');if(mk)mk.outerHTML='<img class="mark" src="icons/private/icon.svg" alt="" width="26" height="26" style="border-radius:6px">'}
 async function loadMetro(){
   // each source file is optional: the public build ships only OpenStreetMap data and the app works with whatever is there
-  try{const r=await fetch('data/metro.json').catch(()=>null);const d=r&&r.ok?await r.json():{assets:[],lines:[]};
+  try{const d=(await dataFile('metro.json'))||{assets:[],lines:[]};
     Metro.assets=d.assets.map(([t,name,lat,lon,km,kmArtc,line,also,loc,mx,asset,side,cdms],i)=>({i,t,name,lat,lon,km,kmArtc,line:canonLine(line),also:(also||[]).map(canonLine),loc,mx,asset,side,cdms,src:'metro'}));
     // results of checking each km mark against its neighbours (data/metro-check.json)
-    let chk={toMetro:[],skip:[]};try{const c=await fetch('data/metro-check.json');if(c.ok)chk=await c.json()}catch{}
+    const chk=(await dataFile('metro-check.json'))||{toMetro:[],skip:[]};
     const toMetro=new Map(chk.toMetro.map(x=>[x.key,x])),skip=new Map(chk.skip.map(x=>[x.key+'|'+x.fam,x]));
     Metro.sections=(d.lines||[]).map(([name,desc,gauge,ctl,kind,c])=>({name,desc,gauge,ctl,kind,g:pairs(c)})); // track sections from the asset map
     for(const a of Metro.assets){if(a.lat==null){a.placeLine=a.line;a.fam=a.kmArtc!=null&&a.km==null?'ARTC':'AMPRN';continue} // no position: placed by km later
@@ -495,7 +519,7 @@ async function loadMetro(){
     for(const r of Metro.refs.values())if(r.fam==='AMPRN'&&r.line){Metro.lines.add(r.line);Metro.linesLc.add(normLine(r.line))}
     // ARTC crossing loops with km (data/artc.json, from ARTC's Route Access Standard)
     let nArtc=0,nOsm=0,nOsmDup=0;
-    try{const r2=await fetch('data/artc.json');if(r2.ok){const ad=await r2.json();
+    try{const ad=await dataFile('artc.json');if(ad){
       for(const [sec,fam,line,name,km,loopLen,lat,lon,how,check] of ad.locs){const i=Metro.assets.length;
         Metro.assets.push({i,t:'artc',name,lat,lon,km:null,kmArtc:km,line,also:[],loc:`${loopLen?loopLen+' m loop · ':''}ARTC Route Access Standard ${sec}`,mx:'',asset:'',side:'',cdms:'',src:'artc',how,check,fam,placeLine:lat==null?line:undefined});
         if(check||lat==null)continue; // placed wrongly on the map, or not found (placed by km later): shown, but left out of rail km
@@ -504,10 +528,10 @@ async function loadMetro(){
     // A signal the asset map already has (same number within 80 m) gets these details added; others become new dots.
     // ARTC signals also become km reference points, one km system per list section (the lists mark where km resets).
     let nSats=0,nTwin=0,nSatsRef=0;
-    try{const r4=await fetch('data/sats-signals.json');if(r4.ok){const sd=await r4.json();
+    try{const sd=await dataFile('sats-signals.json');if(sd){
       // signal numbers compared without annotations: "753(A)" (asset map) = "753" = "753 [nps]"
       const nn=s=>String(s).toUpperCase().replace(/\[.*?[\]}]/g,'').replace(/\(.*?\)/g,'').replace(/[^A-Z0-9]/g,'');
-      let sk=new Map();try{const c=await fetch('data/sats-check.json');if(c.ok)sk=new Map((await c.json()).skip.map(x=>[x.line+'|'+x.sig+'|'+x.km,x]))}catch{}
+      const sc=await dataFile('sats-check.json');const sk=new Map((sc?.skip||[]).map(x=>[x.line+'|'+x.sig+'|'+x.km,x]));
       const byNum=new Map();for(const a of Metro.assets)if(a.t==='sig'&&a.src==='metro'){const k=nn(a.name);(byNum.get(k)||byNum.set(k,[]).get(k)).push(a)}
       const SATS_METRO={'Belair line':'Belair','Seaford/Tonsley line':'Seaford','Port line (Outer Harbor/Grange)':'Outer Harbor','Gawler line':'Gawler'};
       for(const [line,dirn,loc,sig,type,km,lat,lon,track,sys] of sd.signals){const artc=/^ARTC/.test(line);
@@ -520,11 +544,12 @@ async function loadMetro(){
           placeAlt:km!=null&&(artc||SATS_METRO[line])?{line:artc?line:SATS_METRO[line],fam:artc?'ARTC-'+sys:'AMPRN'}:null});nSats++} // placeAlt: re-place by km if the GPS turns out to be off the track
         if(artc&&km!=null&&!bad&&!/^-+$/.test(sig)){const id='s'+nSatsRef;Metro.refs.set(id,{id,line,also:[],fam:'ARTC-'+sys,km,lat,lon,label:`Signal ${sig}`,src:'sats'});nSatsRef++}}}}catch{}
     // OpenStreetMap last: a signal or set of points already in the register within 15 m is the same asset, so it isn't added twice
-    try{const r3=await fetch('data/osm-signalling.json');if(r3.ok){const od=await r3.json();
+    try{const od=await dataFile('osm-signalling.json');if(od){
       for(const [k,ref,lat,lon,detail,osm] of od.items){const t=OSM_T[k]||'oother';
         if((t==='sig'||t==='pts')&&Metro.assets.some(a=>a.t===t&&a.src!=='osm'&&a.lat!=null&&Math.abs(a.lat-lat)<0.0003&&Math.abs(a.lon-lon)<0.0004&&hav(a,{lat,lon})<15)){nOsmDup++;continue}
         Metro.assets.push({i:Metro.assets.length,t,name:ref,lat,lon,km:null,kmArtc:null,line:'',also:[],loc:detail,mx:'',asset:'',side:'',cdms:'',src:'osm',osm});nOsm++}}}catch{}
     Metro.extra={nArtc,nOsm,nOsmDup,nSats,nTwin,nSatsRef};
+    if(Metro.assets.some(a=>a.src==='metro'||a.src==='sats'))usePrivateIcon();
     Metro.ok=true;Metro.built=d.built;drawAssets();renderRefs();updatePlaces();
     const cnt={};for(const a of Metro.assets){const k=a.t;cnt[k]=(cnt[k]||0)+1}
     const pl=(n,ty)=>`${n.toLocaleString()} ${n===1?ty.n.toLowerCase():ty.pl||ty.n.toLowerCase()+'s'}`;
