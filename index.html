@@ -1121,14 +1121,22 @@ function lineMatch(s){const q=nrm(s).replace(/line$/,'').replace('harbour','harb
 const shortType=t=>t==='loc'?'Loc case':ATYPE[t].n;
 // "Signal 753(A)", "Loc WV5" (not "Loc case Loc WV5")
 const assetTitle=a=>a.t==='loc'&&/^loc\b/i.test(a.name||'')?a.name:`${shortType(a.t)} ${a.name||'(no number)'}`;
+// a leading kind-of-asset word: "signal 23" → signals named 23
+function assetTypeWord(q){const m=String(q).trim().match(/^(signals?|sigs?|loc(?:ation)?(?:\s*(?:case|box|cases|boxes))?|lcs?|points?|pts|switch(?:es)?|lx|level\s*crossings?|ups|generators?|loops?|crossing\s*loops?)\b[\s:#.-]*(.*)$/i);if(!m)return null;
+  const w=m[1].toLowerCase(),types=/^sig/.test(w)?['sig']:/^(loc|lc)/.test(w)?['loc','obox','ocab']:/^(point|pts|switch)/.test(w)?['pts']:/^(lx|level)/.test(w)?['lx']:/^(ups|gen)/.test(w)?['ups']:['artc'];
+  return {types,rest:m[2]||''}}
 function findLocal(q){const qn=nrm(q),items=[];if(!qn)return items;
   // "gawler 12.4", "outer harbor km 6.2", "belair 10"
   const m=q.trim().match(/^(.*?[a-z].*?)[\s,]*(?:km)?\s*(\d{1,4}(?:\.\d+)?)\s*(?:km)?$/i);
   if(m){const line=lineMatch(m[1].replace(/\bkm\b/ig,''));if(line)items.push({kind:'km',line,km:+m[2],title:`Km ${fmtKm(+m[2])} on ${line}`,sub:'Measured along the track from the km marks either side'})}
   const ref=livePos||{lat:map.getCenter().lat,lon:map.getCenter().lng},hits=[];
-  for(const a of Metro.assets){if(a.lat==null)continue;const nn=nrm(a.name),nb=nrm(String(a.name||'').replace(/\(.*?\)|\[.*?\]/g,''));let s=9;
-    if(nn){if(nn===qn||nb===qn)s=0;else if(nn.startsWith(qn))s=1;else if(qn.length>=2&&nn.includes(qn))s=2}
-    if(s>2&&qn.length>=3){if(nrm(shortType(a.t)+a.name).includes(qn)||nrm(ATYPE[a.t].n+a.name).includes(qn))s=3;else if(nrm(a.loc).includes(qn))s=4}
+  // "signal 23", "loc WV5", "points 311", "lx 52": only that kind of asset, matched on its number
+  const tw=assetTypeWord(q),types=tw?.types,nq=tw?nrm(tw.rest):qn;
+  for(const a of Metro.assets){if(a.lat==null||(types&&!types.includes(a.t)))continue;let s=9;
+    if(!nq)s=5; // just "signal": the nearest ones
+    else{const raw=String(a.name||''),vs=[nrm(raw),nrm(raw.replace(/\(.*?\)|\[.*?\]/g,'')),nrm(raw.replace(/^(loc|lc|signal|sig|points|pts)\b\.?\s*/i,''))];
+      for(const v of vs){if(!v)continue;const r=v===nq?0:v.startsWith(nq)?(/\d/.test(v[nq.length])?2:1):nq.length>=2&&v.includes(nq)?3:9;if(r<s)s=r}
+      if(s>3&&!types&&nq.length>=3&&nrm(a.loc).includes(nq))s=4} // a place name, e.g. "mile end"
     if(s<9)hits.push({a,s,d:hav(ref,a)})}
   hits.sort((x,y)=>x.s-y.s||x.d-y.d);
   for(const {a,d} of hits.slice(0,30))items.push({kind:'asset',a,d,title:assetTitle(a),sub:[a.line,a.km!=null?'km '+fmtKm(a.km):a.kmArtc!=null?'ARTC km '+fmtKm(a.kmArtc):'',a.loc].filter(Boolean).join(' · '),c:ATYPE[a.t].c});
@@ -1138,11 +1146,13 @@ function renderFind(){const box=$('#findRes'),q=$('#findIn').value.trim();$('#fi
   box.hidden=false;findSel=Math.min(findSel,Math.max(0,findItems.length-1));
   let last='';box.innerHTML=findItems.length?findItems.map((it,i)=>{const grp={km:'Rail km',asset:'Assets',pt:'Saved places',addr:'Addresses'}[it.kind];const head=grp!==last?`<div class="fh">${grp}</div>`:'';last=grp;
     return `${head}<button data-i="${i}" class="${i===findSel?'on':''}"><span class="dot" style="background:${it.c||'var(--accent)'}"></span><span style="min-width:0"><b>${esc(it.title)}</b>${it.sub?`<small>${esc(it.sub)}</small>`:''}</span><span class="dist">${it.d!=null?fmtDist(it.d):''}</span></button>`}).join('')
-    :`<div class="fnone">${addrTimer?'Searching…':'Nothing found. Try a signal number (753), a loc case (WV12), a place (Mile End) or a line and km (Gawler 12.4).'}</div>`}
+    :`<div class="fnone">${addrTimer?'Searching…':'Nothing found. Try a signal number (signal 753), a loc case (loc WV12), a place (Mile End) or a line and km (Gawler 12.4).'}</div>`;
+  // without the unlock code only OpenStreetMap's assets are loaded, and most signal and loc case numbers aren't in it
+  if(!PHONE&&!Metro.assets.some(a=>a.src==='metro'||a.src==='sats'))box.insertAdjacentHTML('beforeend','<div class="fnone">The full asset register isn\'t unlocked on this device, so most signal and loc case numbers won\'t show. Go to <b>Rail km</b> → <b>Have an unlock code?</b></div>')}
 function runFind(){const q=$('#findIn').value.trim();findItems=findLocal(q);findSel=0;
   clearTimeout(addrTimer);addrTimer=null;
   // addresses after a pause in typing (OpenStreetMap's search asks for no more than one request a second)
-  if(!PHONE&&q.length>=3&&navigator.onLine&&!/^\d+[a-z]?$/i.test(q)){const seq=++addrSeq;addrTimer=setTimeout(async()=>{let found=[];
+  if(!PHONE&&q.length>=3&&navigator.onLine&&!/^\d+[a-z]?$/i.test(q)&&!assetTypeWord(q)){/* "signal 23" is an asset, not a street */const seq=++addrSeq;addrTimer=setTimeout(async()=>{let found=[];
     try{const r=await fetch(`${NOMINATIM}?format=jsonv2&limit=5&countrycodes=au&viewbox=${SA_VIEWBOX}&q=${encodeURIComponent(q)}`);const j=await r.json();
       const ref=livePos||{lat:map.getCenter().lat,lon:map.getCenter().lng};found=j.map(x=>({kind:'addr',lat:+x.lat,lon:+x.lon,title:x.display_name.split(',').slice(0,2).join(','),sub:x.display_name.split(',').slice(2,5).join(','),d:hav(ref,{lat:+x.lat,lon:+x.lon})}))}catch{}
     addrTimer=null;if(seq!==addrSeq)return;findItems=[...findItems.filter(i=>i.kind!=='addr'),...found];renderFind()},700)}

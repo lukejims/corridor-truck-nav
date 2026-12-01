@@ -1,7 +1,7 @@
 // Corridor offline support. Keeps the app, its data (including the locked private file) and the map tiles you've looked
 // at on the phone, so Corridor opens and shows assets and rail km with no reception. Only tiles you actually view are
 // kept (no bulk downloading), up to MAX_TILES, oldest dropped first.
-const V = 'corridor-202611302123', TILES = 'corridor-tiles', MAX_TILES = 6000;
+const V = 'corridor-202612010413', TILES = 'corridor-tiles', MAX_TILES = 6000;
 const SHELL = ['./', 'manifest.webmanifest', 'manifest-private.webmanifest', 'data/sa.json', 'data/osm-signalling.json', 'data/private.bin',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/private/icon.svg', 'icons/private/icon-192.png', 'icons/private/apple-touch-icon.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'];
